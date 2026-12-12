@@ -46,7 +46,7 @@ import coil3.compose.AsyncImage
 import com.recordcollection.app.ui.common.AlbumCardItem
 import com.recordcollection.app.ui.common.DarkBackground
 
-private val TopBarColor = Color(0xFF0F0F1F)
+private val TopBarColor = Color(0xFF0A0A0A)
 private val HeroHeight = 280.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -185,7 +185,7 @@ private fun ArtistHero(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0A0A1A)),
+                .background(Color(0xFF0A0A0A)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

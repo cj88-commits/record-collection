@@ -57,6 +57,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.recordcollection.app.ui.theme.AppColor
+import com.recordcollection.app.ui.theme.Spacing
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.recordcollection.app.ui.common.DarkBackground
@@ -198,12 +202,12 @@ private fun NowPlayingControls(
             .background(DarkBackground)
             .padding(horizontal = 16.dp),
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(Spacing.sectionGap))
         // Album title — tappable
         Text(
             text = state.albumTitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 12.sp,
+            color = AppColor.TextTertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clickable(
@@ -218,7 +222,8 @@ private fun NowPlayingControls(
         ) {
             Text(
                 text = state.currentSongTitle,
-                style = MaterialTheme.typography.headlineMedium,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
@@ -242,8 +247,8 @@ private fun NowPlayingControls(
         // Artist name — tappable
         Text(
             text = state.artistName,
-            style = MaterialTheme.typography.titleSmall,
-            color = Color.White.copy(alpha = 0.6f),
+            fontSize = 15.sp,
+            color = AppColor.TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clickable(
@@ -270,14 +275,14 @@ private fun NowPlayingControls(
                     modifier = Modifier.size(36.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(24.dp))
             FilledIconButton(
                 onClick = onPlayPause,
                 modifier = Modifier.size(64.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = Color(0xFF7C6FFF),
-                    contentColor = Color.White,
+                    containerColor = Color.White,
+                    contentColor = Color.Black,
                 ),
             ) {
                 Icon(
@@ -286,7 +291,7 @@ private fun NowPlayingControls(
                     modifier = Modifier.size(36.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(24.dp))
             IconButton(onClick = onNext) {
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
@@ -337,8 +342,8 @@ private fun SeekBar(
             thumb = {
                 Box(
                     modifier = Modifier
-                        .size(12.dp)
-                        .background(Color(0xFF7C6FFF), CircleShape),
+                        .size(14.dp)
+                        .background(Color.White, CircleShape),
                 )
             },
             track = {
@@ -351,7 +356,7 @@ private fun SeekBar(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(2.dp)),
+                            .background(AppColor.ElevatedSurface, RoundedCornerShape(2.dp)),
                     )
                     // buffered
                     if (bufferedFraction > 0f) {
@@ -367,7 +372,7 @@ private fun SeekBar(
                         modifier = Modifier
                             .fillMaxWidth(displayValue.coerceIn(0f, 1f))
                             .height(3.dp)
-                            .background(Color(0xFF7C6FFF), RoundedCornerShape(2.dp)),
+                            .background(Color.White, RoundedCornerShape(2.dp)),
                     )
                 }
             },
@@ -380,12 +385,12 @@ private fun SeekBar(
             Text(
                 text = formatTime(state.positionMs),
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.5f),
+                color = AppColor.TextSecondary,
             )
             Text(
                 text = formatTime(state.durationMs),
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.5f),
+                color = AppColor.TextSecondary,
             )
         }
     }

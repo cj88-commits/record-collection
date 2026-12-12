@@ -57,6 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -162,7 +166,7 @@ fun AlbumGridScreen(
         ModalBottomSheet(
             onDismissRequest = { showJumpSheet = false },
             sheetState = jumpSheetState,
-            containerColor = Color(0xFF1C1C30),
+            containerColor = Color(0xFF1A1A1A),
         ) {
             Text(
                 text = "Jump to",
@@ -221,7 +225,7 @@ fun AlbumGridScreen(
             SnackbarHost(snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = Color(0xFF2D2D4E),
+                    containerColor = Color(0xFF1A1A1A),
                     contentColor = Color.White,
                 )
             }
@@ -229,7 +233,7 @@ fun AlbumGridScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Record Collection", color = Color.White) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0F0F1F)),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
                 actions = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
@@ -423,22 +427,30 @@ private fun SortBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box {
-            OutlinedButton(onClick = { expanded = true }) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable { expanded = true }
+                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = "Sort: ${sortOrder.label}",
+                    text = sortOrder.label,
                     color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                 )
                 Icon(
                     Icons.Filled.ArrowDropDown,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -452,11 +464,17 @@ private fun SortBar(
         }
 
         if (jumpToLabel != null) {
-            OutlinedButton(onClick = onJumpToClick) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onJumpToClick)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
                 Text(
                     text = "Jump to: $jumpToLabel",
                     color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                 )
             }
         }
@@ -493,7 +511,7 @@ private fun FilterEmptyState(
 
 @Composable
 private fun OfflineBanner() {
-    Surface(color = Color(0xFF2D2D4E), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Color(0xFF1A1A1A), modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

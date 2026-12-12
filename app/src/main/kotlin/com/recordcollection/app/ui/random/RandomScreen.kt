@@ -51,7 +51,7 @@ fun RandomScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Random", color = Color.White) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0F0F1F)),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
                 actions = {
                     IconButton(onClick = viewModel::shuffle) {
                         Icon(

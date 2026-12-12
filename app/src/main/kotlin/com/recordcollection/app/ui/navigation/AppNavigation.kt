@@ -19,6 +19,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -261,7 +265,15 @@ private fun AppBottomBar(
     navController: NavController,
     onRandomReselect: () -> Unit,
 ) {
-    NavigationBar(containerColor = Color(0xFF0F0F1F)) {
+    NavigationBar(
+        containerColor = Color(0xFF0A0A0A),
+        modifier = Modifier
+            .height(72.dp)
+            .drawBehind {
+                // Hairline separating the bar from the content above.
+                drawLine(Color(0xFF111111), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+            },
+    ) {
         NavigationBarItem(
             selected = currentRoute == Screen.Albums.route,
             onClick = {
@@ -276,9 +288,9 @@ private fun AppBottomBar(
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,
-                unselectedIconColor = Color.White.copy(alpha = 0.5f),
-                unselectedTextColor = Color.White.copy(alpha = 0.5f),
-                indicatorColor = Color(0xFF2D2D4E),
+                unselectedIconColor = Color(0xFF555555),
+                unselectedTextColor = Color(0xFF555555),
+                indicatorColor = Color.Transparent,
             ),
         )
         NavigationBarItem(
@@ -299,9 +311,9 @@ private fun AppBottomBar(
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,
-                unselectedIconColor = Color.White.copy(alpha = 0.5f),
-                unselectedTextColor = Color.White.copy(alpha = 0.5f),
-                indicatorColor = Color(0xFF2D2D4E),
+                unselectedIconColor = Color(0xFF555555),
+                unselectedTextColor = Color(0xFF555555),
+                indicatorColor = Color.Transparent,
             ),
         )
         NavigationBarItem(
@@ -318,9 +330,9 @@ private fun AppBottomBar(
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,
-                unselectedIconColor = Color.White.copy(alpha = 0.5f),
-                unselectedTextColor = Color.White.copy(alpha = 0.5f),
-                indicatorColor = Color(0xFF2D2D4E),
+                unselectedIconColor = Color(0xFF555555),
+                unselectedTextColor = Color(0xFF555555),
+                indicatorColor = Color.Transparent,
             ),
         )
     }

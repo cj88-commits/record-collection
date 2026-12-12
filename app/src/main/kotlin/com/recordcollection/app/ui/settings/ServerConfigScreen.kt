@@ -45,9 +45,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private val TopBarBackground = Color(0xFF0F0F1F)
-private val DarkSurface = Color(0xFF16213E)
-private val DarkBackground = Color(0xFF1A1A2E)
+private val TopBarBackground = Color(0xFF0A0A0A)
+private val DarkSurface = Color(0xFF111111)
+private val DarkBackground = Color(0xFF111111)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -9,6 +9,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import com.recordcollection.app.ui.common.SectionHeader
+import com.recordcollection.app.ui.theme.AppColor
+import com.recordcollection.app.ui.theme.Radius
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -198,7 +204,7 @@ fun AlbumDetailScreen(
         topBar = {
             TopAppBar(
                 title = { Text(album?.title ?: "Album", color = Color.White) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0F0F1F)),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp) {
                         Icon(
@@ -216,62 +222,51 @@ fun AlbumDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // 1. Header: half-size art left + metadata column right
+            // 1. Header: centered art + metadata below
             item {
                 val coverArtUrl = remember(album?.coverArtId) {
                     album?.coverArtId?.let { viewModel.getCoverArtUrl(it, 600) }
                 }
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.Top,
+                        .padding(top = 8.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Left: square cover art at half width
-                    AlbumCoverArt(
-                        coverArtUrl = coverArtUrl,
-                        coverArtId = album?.coverArtId,
-                        contentDescription = album?.title ?: "",
+                    // Centered square cover art, full width minus 40dp padding, max 280dp
+                    BoxWithConstraints(
                         modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(12.dp)),
-                        isOnline = isOnline,
-                    )
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    // Right: metadata column
-                    Column(modifier = Modifier.weight(1f)) {
-                        // Album title
-                        Text(
-                            text = album?.title ?: "",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val artSize = minOf(maxWidth, 280.dp)
+                        AlbumCoverArt(
+                            coverArtUrl = coverArtUrl,
+                            coverArtId = album?.coverArtId,
+                            contentDescription = album?.title ?: "",
+                            modifier = Modifier
+                                .size(artSize)
+                                .clip(RoundedCornerShape(Radius.card)),
+                            isOnline = isOnline,
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                    }
 
-                        // Artist name (tappable) + star
-                        val hasArtist = album?.artistId?.isNotEmpty() == true
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    // Metadata column
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                        // Title + star on the same row
+                        val currentAlbum = album
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = album?.artistName ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = if (hasArtist) 0.9f else 0.6f),
+                                text = album?.title ?: "",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable(
-                                        enabled = hasArtist,
-                                        onClick = { album?.artistId?.let { onNavigateToArtist(it) } },
-                                    ),
+                                modifier = Modifier.weight(1f),
                             )
-                            val currentAlbum = album
                             if (currentAlbum != null) {
                                 IconButton(
                                     onClick = { viewModel.toggleAlbumStar(currentAlbum) },
@@ -280,8 +275,8 @@ fun AlbumDetailScreen(
                                     Icon(
                                         imageVector = if (currentAlbum.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
                                         contentDescription = if (currentAlbum.starred) "Remove from favourites" else "Add to favourites",
-                                        tint = if (currentAlbum.starred) Color(0xFFFFC107) else Color.White.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(18.dp),
+                                        tint = if (currentAlbum.starred) Color(0xFFFFC107) else Color.White.copy(alpha = 0.4f),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
@@ -289,31 +284,34 @@ fun AlbumDetailScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Track count
-                        if (songs.isNotEmpty()) {
-                            Text(
-                                text = "${songs.size} ${if (songs.size == 1) "track" else "tracks"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.5f),
-                            )
-                        }
+                        // Artist name (tappable)
+                        val hasArtist = album?.artistId?.isNotEmpty() == true
+                        Text(
+                            text = album?.artistName ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = if (hasArtist) 0.9f else 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(
+                                enabled = hasArtist,
+                                onClick = { album?.artistId?.let { onNavigateToArtist(it) } },
+                            ),
+                        )
 
-                        // Total duration
-                        val totalSeconds = songs.sumOf { it.duration }
-                        if (totalSeconds > 0) {
-                            Text(
-                                text = formatDuration(totalSeconds),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.5f),
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                        // Year
-                        if (album?.year != null) {
+                        // Metadata row: year · tracks · duration on one line
+                        val metaParts = buildList {
+                            album?.year?.let { add(it.toString()) }
+                            if (songs.isNotEmpty()) add("${songs.size} ${if (songs.size == 1) "track" else "tracks"}")
+                            val totalSeconds = songs.sumOf { it.duration }
+                            if (totalSeconds > 0) add(formatDuration(totalSeconds))
+                        }
+                        if (metaParts.isNotEmpty()) {
                             Text(
-                                text = album?.year.toString(),
+                                text = metaParts.joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.5f),
+                                color = Color.White.copy(alpha = 0.55f),
                             )
                         }
                     }
@@ -325,21 +323,26 @@ fun AlbumDetailScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    FilledTonalButton(
+                    Button(
                         onClick = { tryPlay(songs, album) },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(40.dp).widthIn(min = 80.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color.Black,
+                        ),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = null,
+                            tint = Color.Black,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Play")
+                        Text("Play", color = Color.Black)
                     }
 
                     DownloadButton(
@@ -368,12 +371,7 @@ fun AlbumDetailScreen(
 
             // 5. Track list header
             item {
-                Text(
-                    text = "Tracks",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(16.dp),
-                )
+                SectionHeader(title = "Tracks")
             }
 
             // 6. Tracks
@@ -403,21 +401,28 @@ private fun DownloadButton(
     val downloadProgress by downloadProgressFlow.collectAsStateWithLifecycle()
     val isActive = downloadState == DownloadState.QUEUED || downloadState == DownloadState.DOWNLOADING
     val isComplete = downloadState == DownloadState.COMPLETE
+    val isFailed = downloadState == DownloadState.FAILED || downloadState == DownloadState.PARTIAL
 
     // OutlinedButton doesn't expose onLongClick, so we build a look-alike using
     // Surface + combinedClickable — the only reliable way to have separate tap / long-press handlers.
-    val borderColor = if (isComplete) MaterialTheme.colorScheme.outline.copy(alpha = 0.38f)
-                      else MaterialTheme.colorScheme.outline
-    val contentColor = if (isComplete) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                       else MaterialTheme.colorScheme.primary
+    val borderColor = when {
+        isActive -> Color.White.copy(alpha = 0.15f)
+        else -> Color.White.copy(alpha = 0.3f)
+    }
+    val bgColor = Color.Transparent
+    val contentColor = when {
+        isActive -> AppColor.TextTertiary
+        isFailed -> AppColor.Error
+        else -> Color.White
+    }
 
     Surface(
         shape = RoundedCornerShape(50),
         border = BorderStroke(1.dp, borderColor),
-        color = Color.Transparent,
+        color = bgColor,
         contentColor = contentColor,
         modifier = Modifier
-            .height(48.dp)
+            .size(40.dp)
             .combinedClickable(
                 onClick = {
                     when (downloadState) {
@@ -432,20 +437,17 @@ private fun DownloadButton(
                 },
             ),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             when (downloadState) {
                 DownloadState.NONE -> {
-                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Download", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Filled.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
                 }
                 DownloadState.QUEUED -> {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Waiting…", style = MaterialTheme.typography.labelLarge)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = AppColor.TextTertiary,
+                    )
                 }
                 DownloadState.DOWNLOADING -> {
                     CircularProgressIndicator(
@@ -453,24 +455,19 @@ private fun DownloadButton(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("$downloadProgress%", style = MaterialTheme.typography.labelLarge)
                 }
                 DownloadState.COMPLETE -> {
-                    Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Downloaded", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Filled.CheckCircle, contentDescription = "Saved", modifier = Modifier.size(18.dp))
                 }
                 DownloadState.PARTIAL, DownloadState.FAILED -> {
-                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Retry", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Filled.Download, contentDescription = "Retry", modifier = Modifier.size(18.dp))
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackRow(
     song: SongEntity,
@@ -482,14 +479,14 @@ private fun TrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isCurrentlyPlaying) {
             Icon(
                 imageVector = Icons.Filled.PlayArrow,
                 contentDescription = "Now playing",
-                tint = Color(0xFF7C6FFF),
+                tint = Color.White,
                 modifier = Modifier
                     .width(32.dp)
                     .size(18.dp),
@@ -498,7 +495,7 @@ private fun TrackRow(
             Text(
                 text = song.trackNumber.toString(),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.5f),
+                color = Color.White.copy(alpha = 0.35f),
                 modifier = Modifier.width(32.dp),
             )
         }

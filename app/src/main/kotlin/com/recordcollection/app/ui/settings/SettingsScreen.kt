@@ -50,8 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recordcollection.app.BuildConfig
 
-private val TopBarBackground = Color(0xFF0F0F1F)
-private val DarkBackground = Color(0xFF1A1A2E)
+private val TopBarBackground = Color(0xFF0A0A0A)
+private val DarkBackground = Color(0xFF111111)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

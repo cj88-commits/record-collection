@@ -40,9 +40,9 @@ import com.recordcollection.app.data.db.entity.DownloadState
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 
-val DarkBackground = Color(0xFF1A1A2E)
-private val CardBackground = Color(0xFF16213E)
-private val PlaceholderIconColor = Color(0xFF3D3D6B)
+val DarkBackground = Color(0xFF0A0A0A)
+private val CardBackground = Color(0xFF111111)
+private val PlaceholderIconColor = Color(0xFF333333)
 private val DownloadBadgeColor = Color(0xFF4CAF50)
 
 // ─── Cover art image request helper ──────────────────────────────────────────
@@ -155,7 +155,7 @@ fun AlbumCardItem(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = Color.White.copy(alpha = 0.5f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

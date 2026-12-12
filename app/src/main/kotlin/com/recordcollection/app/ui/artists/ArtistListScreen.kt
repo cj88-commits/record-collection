@@ -45,7 +45,7 @@ import com.recordcollection.app.data.db.entity.ArtistEntity
 import com.recordcollection.app.ui.common.DarkBackground
 import kotlinx.coroutines.launch
 
-private val ThumbnailBackground = Color(0xFF0F0F1F)
+private val ThumbnailBackground = Color(0xFF0A0A0A)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +76,7 @@ fun ArtistListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Artists", color = Color.White) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0F0F1F)),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
             )
         },
     ) { innerPadding ->
