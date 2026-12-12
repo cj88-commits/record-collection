@@ -64,13 +64,18 @@ fun MiniPlayer(
                 .fillMaxWidth()
                 .clickable(onClick = onTap),
         ) {
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = AppColor.Surface,
+            // Progress runs along the top edge of the dock, the usual place for it.
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = AppColor.Accent,
+                trackColor = Color.White.copy(alpha = 0.10f),
             )
             Row(
                 modifier = Modifier
-                    .background(AppColor.ElevatedSurface)
+                    .background(AppColor.Surface)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -113,7 +118,7 @@ fun MiniPlayer(
                             .background(
                                 Brush.horizontalGradient(
                                     0.7f to Color.Transparent,
-                                    1.0f to AppColor.ElevatedSurface,
+                                    1.0f to AppColor.Surface,
                                 ),
                             ),
                     )
@@ -129,16 +134,6 @@ fun MiniPlayer(
                     )
                 }
             }
-
-            // Progress bar — thin, always visible
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp),
-                color = AppColor.Accent,
-                trackColor = Color.White.copy(alpha = 0.10f),
-            )
         }
     }
 }

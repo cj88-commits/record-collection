@@ -19,6 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Box
 import com.recordcollection.app.ui.settings.AudioDiagnosticsScreen
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarHost
@@ -282,13 +288,12 @@ private fun AppBottomBar(
     onRandomReselect: () -> Unit,
 ) {
     NavigationBar(
-        containerColor = Color(0xFF0A0A0A),
-        modifier = Modifier
-            .height(72.dp)
-            .drawBehind {
-                // Hairline separating the bar from the content above.
-                drawLine(Color(0xFF111111), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-            },
+        // Same surface as the mini-player above it, so the two read as one dock.
+        containerColor = Color(0xFF111111),
+        modifier = Modifier.drawBehind {
+            // Hairline between the content (or the mini-player) and the bar.
+            drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+        },
     ) {
         NavigationBarItem(
             selected = currentRoute == Screen.Albums.route,
@@ -299,13 +304,13 @@ private fun AppBottomBar(
                     restoreState = true
                 }
             },
-            icon = { Icon(Icons.Filled.Home, contentDescription = "Albums") },
+            icon = { NavIcon(Icons.Filled.Home, "Albums", currentRoute == Screen.Albums.route) },
             label = { Text("Albums") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,
-                unselectedIconColor = Color(0xFF555555),
-                unselectedTextColor = Color(0xFF555555),
+                unselectedIconColor = Color(0xFF8C8C8C),
+                unselectedTextColor = Color(0xFF8C8C8C),
                 indicatorColor = Color.Transparent,
             ),
         )
@@ -322,13 +327,13 @@ private fun AppBottomBar(
                     }
                 }
             },
-            icon = { Icon(Icons.Filled.Shuffle, contentDescription = "Random") },
+            icon = { NavIcon(Icons.Filled.Shuffle, "Random", currentRoute == Screen.Random.route) },
             label = { Text("Random") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,
-                unselectedIconColor = Color(0xFF555555),
-                unselectedTextColor = Color(0xFF555555),
+                unselectedIconColor = Color(0xFF8C8C8C),
+                unselectedTextColor = Color(0xFF8C8C8C),
                 indicatorColor = Color.Transparent,
             ),
         )
@@ -341,13 +346,13 @@ private fun AppBottomBar(
                     restoreState = true
                 }
             },
-            icon = { Icon(Icons.Filled.Person, contentDescription = "Artists") },
+            icon = { NavIcon(Icons.Filled.Person, "Artists", currentRoute == Screen.Artists.route) },
             label = { Text("Artists") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,
-                unselectedIconColor = Color(0xFF555555),
-                unselectedTextColor = Color(0xFF555555),
+                unselectedIconColor = Color(0xFF8C8C8C),
+                unselectedTextColor = Color(0xFF8C8C8C),
                 indicatorColor = Color.Transparent,
             ),
         )
@@ -380,6 +385,23 @@ private fun DacConnectedPrompt(snackbarHostState: SnackbarHostState) {
         if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
             com.recordcollection.app.usb.UsbDacProbe.requestPermissionOnly(context)
             app.playbackConfigStore.setExclusiveUsbEnabled(true)
+        }
+    }
+}
+
+/** Nav icon with a short white marker above it when selected (no pill). */
+@Composable
+private fun NavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, selected: Boolean) {
+    Box(contentAlignment = Alignment.TopCenter) {
+        Icon(icon, contentDescription = description)
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .offset(y = (-8).dp)
+                    .width(18.dp)
+                    .height(2.dp)
+                    .background(Color.White, RoundedCornerShape(1.dp)),
+            )
         }
     }
 }
