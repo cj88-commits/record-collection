@@ -157,8 +157,9 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp),
+                // Sits right above the title; any spare height goes under the top bar instead of between cover and text.
+                contentAlignment = Alignment.BottomCenter,
             ) {
                 val sideLength = minOf(maxWidth, maxHeight)
                 val context = LocalContext.current
@@ -221,7 +222,7 @@ private fun NowPlayingControls(
             .background(DarkBackground)
             .padding(horizontal = 16.dp),
     ) {
-        Spacer(modifier = Modifier.height(Spacing.sectionGap))
+        Spacer(modifier = Modifier.height(16.dp))
         // Album title — tappable
         Text(
             text = state.albumTitle,
