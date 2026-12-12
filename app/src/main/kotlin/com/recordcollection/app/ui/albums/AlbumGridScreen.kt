@@ -90,6 +90,8 @@ fun AlbumGridScreen(
     var findOpen by remember { mutableStateOf(false) }
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     var flipIndex by remember { mutableIntStateOf(0) }
+    var flipJumpTo by remember { mutableIntStateOf(0) }
+    var flipJumpId by remember { mutableIntStateOf(0) }
     var pendingGridItem by remember { mutableIntStateOf(-1) }
     val isActivelySyncing = state.syncState == SyncState.SYNCING
     val isSyncing = !isApiClientReady || isActivelySyncing || state.syncState == SyncState.IDLE
@@ -158,12 +160,21 @@ fun AlbumGridScreen(
     val showJumpTo = sortOrder == AlbumSortOrder.A_Z || sortOrder == AlbumSortOrder.BY_YEAR
     val currentSectionLabel by remember {
         derivedStateOf {
-            val idx = gridState.firstVisibleItemIndex
             val items = state.gridItems
             var label = ""
-            for (i in 0..idx.coerceAtMost(items.lastIndex.coerceAtLeast(0))) {
-                val item = items.getOrNull(i) ?: break
-                if (item is AlbumGridItem.SectionHeader) label = item.label
+            if (viewMode == BrowseMode.FLIP) {
+                // Flip view: the section of the record in the middle of the crate.
+                var albumsSoFar = 0
+                for (item in items) {
+                    if (item is AlbumGridItem.SectionHeader) label = item.label
+                    else if (item is AlbumGridItem.Album) { if (albumsSoFar >= flipIndex) break; albumsSoFar++ }
+                }
+            } else {
+                val idx = gridState.firstVisibleItemIndex
+                for (i in 0..idx.coerceAtMost(items.lastIndex.coerceAtLeast(0))) {
+                    val item = items.getOrNull(i) ?: break
+                    if (item is AlbumGridItem.SectionHeader) label = item.label
+                }
             }
             label
         }
@@ -216,7 +227,11 @@ fun AlbumGridScreen(
                                 // an IndexOutOfBoundsException if the list shrank.
                                 val targetIndex = sectionHeaderIndices[label]
                                 val itemCount = state.gridItems.size
-                                if (targetIndex != null && targetIndex < itemCount) {
+                                if (viewMode == BrowseMode.FLIP && targetIndex != null) {
+                                    // The flip view counts records only, not section headers.
+                                    flipJumpTo = state.gridItems.take(targetIndex).count { it is AlbumGridItem.Album }
+                                    flipJumpId++
+                                } else if (targetIndex != null && targetIndex < itemCount) {
                                     try {
                                         gridState.animateScrollToItem(targetIndex)
                                     } catch (e: Exception) {
@@ -474,6 +489,8 @@ fun AlbumGridScreen(
                             coverUrl = { id -> viewModel.getCoverArtUrl(id, 600) },
                             onAlbumClick = onAlbumClick,
                             onPositionChanged = { flipIndex = it },
+                            jumpTo = flipJumpTo,
+                            jumpId = flipJumpId,
                         )
                     } else PullToRefreshBox(
                         isRefreshing = false,

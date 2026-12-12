@@ -68,6 +68,9 @@ fun AlbumFlipView(
     onAlbumClick: (albumId: String, albumTitle: String) -> Unit,
     onPositionChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Ask the view to move: [jumpTo] is honoured each time [jumpId] changes. */
+    jumpTo: Int = 0,
+    jumpId: Int = 0,
 ) {
     if (albums.isEmpty()) return
     // The pager keeps the lambda it was first given, so hand it the *current* list; otherwise a list that
@@ -82,6 +85,9 @@ fun AlbumFlipView(
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }.collect { onPositionChanged(it) }
+    }
+    LaunchedEffect(jumpId) {
+        if (jumpId > 0) pagerState.scrollToPage(jumpTo.coerceIn(0, currentAlbums.lastIndex))
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -205,7 +211,7 @@ private fun JumpBar(
     modifier: Modifier = Modifier,
 ) {
     if (count < 2) return
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(44.dp)) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(60.dp)) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
         fun seek(x: Float) {
             val f = (x / widthPx).coerceIn(0f, 1f)

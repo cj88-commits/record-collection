@@ -114,6 +114,15 @@ class PlaybackService : MediaSessionService() {
         usbEventReceiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
                 com.recordcollection.app.usb.UsbLog.log("USB event: ${intent.action?.substringAfterLast('.')}")
+                // The DAC was pulled while it was our output: stop rather than carry on out of the phone
+                // speaker. (Exclusive mode bypasses Android's audio routing, so the usual "becoming noisy"
+                // pause never fires for it.)
+                if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED &&
+                    AudioPathMonitor.info.value.exclusiveUsb && player.isPlaying
+                ) {
+                    Timber.tag("[Player]").d("USB DAC detached during exclusive playback — pausing")
+                    player.pause()
+                }
             }
         }.also {
             val f = IntentFilter().apply {
