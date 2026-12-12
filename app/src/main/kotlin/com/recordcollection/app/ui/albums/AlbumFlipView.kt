@@ -24,6 +24,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,9 +70,12 @@ fun AlbumFlipView(
     modifier: Modifier = Modifier,
 ) {
     if (albums.isEmpty()) return
+    // The pager keeps the lambda it was first given, so hand it the *current* list; otherwise a list that
+    // shrinks and grows again (going offline and back) leaves it counting pages that no longer exist.
+    val currentAlbums by androidx.compose.runtime.rememberUpdatedState(albums)
     val pagerState = rememberPagerState(
         initialPage = startIndex.coerceIn(0, albums.lastIndex),
-        pageCount = { albums.size },
+        pageCount = { currentAlbums.size },
     )
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
@@ -96,10 +100,10 @@ fun AlbumFlipView(
                 pageSpacing = 14.dp,
                 pageSize = PageSize.Fixed(sleeve),
                 beyondViewportPageCount = 2,
-                key = { albums[it].id },
+                key = { albums.getOrNull(it)?.id ?: it },
                 modifier = Modifier.fillMaxWidth().height(sleeve + 8.dp),
             ) { page ->
-                val album = albums[page]
+                val album = albums.getOrNull(page) ?: return@HorizontalPager
                 // -1 (left of centre) .. 0 (centre) .. +1 (right of centre)
                 val offset = (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction
                 val near = 1f - abs(offset).coerceIn(0f, 1f)
