@@ -6,21 +6,35 @@ A self-hosted music player for Android, built for [Subsonic](http://www.subsonic
 
 ## What it is
 
-Record Collection is a minimal, record-first Android client for your self-hosted music library. It connects to any Subsonic-compatible server, syncs your record catalogue locally, and lets you stream or download your music — no streaming service required.
+Record Collection is a record-first Android client for a large, self-hosted music library. It is built for listening to one record through, start to finish: browse the collection like a crate of LPs, pick one, and play it. There are no playlists, radio or auto-queue.
+
+It connects to any Subsonic-compatible server, keeps a local catalogue of your records, and can stream or download them.
 
 ---
 
 ## Features
 
-- **Records** — browse your library sorted A–Z, by decade, recently played, starred, or downloaded
-- **Artist view** — per-artist records, oldest first
-- **Streaming** — configurable quality per network type (WiFi / mobile); original or Opus transcoding
-- **Offline playback** — download records for playback without a connection
-- **Now Playing** — full-screen player with seek bar, buffered position, and track list
-- **Persistent playback** — Media3 `MediaSessionService`; resumes after restart
-- **Scrobbling** — last.fm-compatible scrobbling via the Subsonic API
-- **Image caching** — configurable on-device cover art cache (250 MB – 2 GB)
-- **Offline cover art** — cover art is cached with a stable key so it displays correctly in flight mode
+**Browsing the collection**
+- **Records** — flip through the crate one sleeve at a time (Flip) or scan it as a grid. Sort by title (default), artist, year, recently played or starred; sorting ignores a leading "The", "A" or "An" and leading punctuation.
+- **Full records filter** — one chip cycles All releases, Full records, and Singles and EPs. Plus genre, decade and a find box.
+- **Letter and decade scrubber** — evenly spaced marks along the edge or bottom bar; tap or drag to jump.
+- **Artists** — one shelf per artist, records oldest to newest, with a letter rail.
+- **Random** — pull a record from the crate. It never offers what you just played, and the line under it states a real fact about the record.
+- **Back of the sleeve** — tap a cover to turn it over: format, bit depth and sample rate, bitrate, size and where it is stored.
+
+**Listening**
+- **Exclusive USB DAC output** — sends audio straight to a USB Audio Class 1 DAC, bypassing Android's mixer. 24-bit where the DAC offers it; a 16-bit file goes untouched to a DAC with only 16-bit modes. Gapless between tracks of the same format.
+- **Honest signal path** — the pill on Now Playing says Bit-perfect, Exclusive, or Android audio, and the sheet behind it shows each step (source, decoder, volume, output) and why. Settings shows the rates and bit depths your DAC actually reports.
+- **Bit-perfect via Android (experimental)** — on Android 14+, for DACs exclusive mode cannot drive, asks Android for its own bit-perfect mixer route.
+- **Pauses when the DAC is unplugged** instead of carrying on out of the speaker.
+- **Persistent playback** — Media3 `MediaSessionService`; resumes after restart.
+- **Scrobbling** — optional, via the Subsonic API.
+
+**Streaming, downloads and offline**
+- **Streaming quality** per network type (Wi-Fi / mobile): original or Opus.
+- **Downloads** — always the original file, as a foreground service with a progress notification, a Downloads screen, and a warning before a large download on mobile data.
+- **On this phone / offline mode** — when there is no real connection, the app shows only the records stored on the phone.
+- **Scan library** (Settings) — asks the server to rescan its files, re-reads the library and refreshes cover art.
 
 ---
 
@@ -94,10 +108,11 @@ Connections over Tailscale (including self-signed certificates on private IP ran
 
 ## Known limitations
 
-- **No podcast support** — the app is music-only
-- **No playlist management** — playlists cannot be created or edited from the app
-- **Cover art cache changes require restart** — adjusting the image cache size limit takes effect on the next app launch
-- **Transcoding depends on server** — format and bitrate options are only available if your server supports transcoding
+- **Exclusive mode needs a USB Audio Class 1 DAC** (stereo, 16- or 24-bit). USB Audio Class 2 DACs play through Android, or through the experimental Android bit-perfect route on Android 14+.
+- **Bit-perfect needs the phone volume at maximum** (or "Fixed at 100%"); below that the volume is applied in software and the pill says so.
+- **Singles and EPs are detected by a rule** (three tracks or fewer, under 15 minutes, or a tag such as "[Single]" in the title). Compilations are not detected.
+- **No podcasts, no playlists** — music only, and records are played whole.
+- **Transcoding depends on the server** — format and bitrate options for streaming only work if your server supports transcoding.
 
 ---
 
