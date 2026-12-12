@@ -158,7 +158,7 @@ fun FindField(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) {
 // ─── Edge scrubber ────────────────────────────────────────────────────────────
 
 /** "1980s" → "80", "Unknown" → "?". Letters stay as they are. */
-private fun railLabel(label: String): String = when {
+internal fun railLabel(label: String): String = when {
     label.length == 5 && label.endsWith("s") && label.take(4).all(Char::isDigit) -> label.substring(2, 4)
     label == "Unknown" -> "?"
     else -> label.take(2)

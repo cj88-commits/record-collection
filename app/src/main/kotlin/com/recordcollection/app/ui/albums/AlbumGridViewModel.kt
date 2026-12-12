@@ -81,6 +81,17 @@ class AlbumGridViewModel(
     private val _columns = MutableStateFlow(prefs.getInt(KEY_COLUMNS, 3).coerceIn(2, 4))
     val columns: StateFlow<Int> = _columns
 
+    private val _viewMode = MutableStateFlow(
+        if (prefs.getString(KEY_MODE, "grid") == "flip") BrowseMode.FLIP else BrowseMode.GRID,
+    )
+    val viewMode: StateFlow<BrowseMode> = _viewMode
+
+    fun setViewMode(mode: BrowseMode) {
+        if (mode == _viewMode.value) return
+        _viewMode.value = mode
+        prefs.edit().putString(KEY_MODE, if (mode == BrowseMode.FLIP) "flip" else "grid").apply()
+    }
+
     fun setColumns(n: Int) {
         val v = n.coerceIn(2, 4)
         if (v == _columns.value) return
@@ -274,3 +285,7 @@ class AlbumGridViewModelFactory(private val context: Context) : ViewModelProvide
 }
 
 private const val KEY_COLUMNS = "album_grid_columns"
+private const val KEY_MODE = "album_browse_mode"
+
+/** How the Albums tab shows the crate: a grid for scanning, or one big sleeve at a time. */
+enum class BrowseMode { GRID, FLIP }

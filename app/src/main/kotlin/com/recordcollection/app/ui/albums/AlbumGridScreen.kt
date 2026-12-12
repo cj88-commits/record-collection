@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -87,6 +88,9 @@ fun AlbumGridScreen(
     val filters by viewModel.filters.collectAsStateWithLifecycle()
     val columns by viewModel.columns.collectAsStateWithLifecycle()
     var findOpen by remember { mutableStateOf(false) }
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    var flipIndex by remember { mutableIntStateOf(0) }
+    var pendingGridItem by remember { mutableIntStateOf(-1) }
     val isActivelySyncing = state.syncState == SyncState.SYNCING
     val isSyncing = !isApiClientReady || isActivelySyncing || state.syncState == SyncState.IDLE
     val syncFailed = state.syncState == SyncState.ERROR && state.hasAlbums
@@ -111,6 +115,15 @@ fun AlbumGridScreen(
             gridState.scrollToItem(safeIndex, if (safeIndex == index) offset else 0)
         } catch (e: Exception) {
             Timber.tag("[UI]").e(e, "scrollToItem failed: index=%d itemCount=%d", safeIndex, itemCount)
+        }
+    }
+
+    // Back from flip mode: put the grid where the flip left off.
+    LaunchedEffect(viewMode, pendingGridItem) {
+        if (viewMode == BrowseMode.GRID && pendingGridItem >= 0) {
+            val target = pendingGridItem.coerceIn(0, (state.gridItems.size - 1).coerceAtLeast(0))
+            pendingGridItem = -1
+            try { gridState.scrollToItem(target) } catch (_: Exception) {}
         }
     }
 
@@ -245,9 +258,23 @@ fun AlbumGridScreen(
         },
         topBar = {
             TopAppBar(
-                title = { Text("Record Collection", color = Color.White) },
+                title = { Text("Record Collection", color = Color.White, maxLines = 1) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
                 actions = {
+                    ModeSwitch(
+                        mode = viewMode,
+                        onChange = { target ->
+                            val albumFlatIndexes = state.gridItems.mapIndexedNotNull { i, item -> if (item is AlbumGridItem.Album) i else null }
+                            if (target == BrowseMode.FLIP) {
+                                // Start flipping from the first record you can see in the grid.
+                                val first = gridState.firstVisibleItemIndex
+                                flipIndex = albumFlatIndexes.count { it < first }
+                            } else {
+                                pendingGridItem = albumFlatIndexes.getOrNull(flipIndex) ?: 0
+                            }
+                            viewModel.setViewMode(target)
+                        },
+                    )
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
                     }
@@ -389,7 +416,31 @@ fun AlbumGridScreen(
                         onToggleFind = { findOpen = !findOpen },
                     )
                     if (findOpen) FindField(filters.query, viewModel::setQuery) { findOpen = false }
-                    PullToRefreshBox(
+                    if (viewMode == BrowseMode.FLIP) {
+                        val flipAlbums = remember(state.gridItems) {
+                            state.gridItems.filterIsInstance<AlbumGridItem.Album>().map { it.album }
+                        }
+                        val flipSections = remember(state.gridItems) {
+                            val out = mutableListOf<Pair<String, Int>>()
+                            var albumsSoFar = 0
+                            state.gridItems.forEach { item ->
+                                when (item) {
+                                    is AlbumGridItem.SectionHeader -> out.add(item.label to albumsSoFar)
+                                    is AlbumGridItem.Album -> albumsSoFar++
+                                }
+                            }
+                            out.toList()
+                        }
+                        AlbumFlipView(
+                            albums = flipAlbums,
+                            sections = flipSections,
+                            startIndex = flipIndex,
+                            isOnline = state.isOnline,
+                            coverUrl = { id -> viewModel.getCoverArtUrl(id, 600) },
+                            onAlbumClick = onAlbumClick,
+                            onPositionChanged = { flipIndex = it },
+                        )
+                    } else PullToRefreshBox(
                         isRefreshing = false,
                         onRefresh = { if (state.isOnline) viewModel.refresh() },
                         modifier = Modifier.fillMaxSize(),
@@ -627,6 +678,31 @@ private fun SyncFailedBanner(onRetry: () -> Unit) {
             TextButton(onClick = onRetry) {
                 Text("Retry", color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelMedium)
             }
+        }
+    }
+}
+
+/** Grid | Flip switch in the top bar. */
+@Composable
+private fun ModeSwitch(mode: BrowseMode, onChange: (BrowseMode) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(2.dp),
+    ) {
+        listOf(BrowseMode.GRID to "Grid", BrowseMode.FLIP to "Flip").forEach { (m, label) ->
+            val on = m == mode
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (on) Color.Black else Color.White.copy(alpha = 0.6f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (on) Color.White else Color.Transparent)
+                    .clickable { onChange(m) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
         }
     }
 }

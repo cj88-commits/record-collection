@@ -241,14 +241,30 @@ fun AlbumDetailScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         val artSize = minOf(maxWidth, 280.dp)
-                        AlbumCoverArt(
-                            coverArtUrl = coverArtUrl,
-                            coverArtId = album?.coverArtId,
-                            contentDescription = album?.title ?: "",
-                            modifier = Modifier
-                                .size(artSize)
-                                .clip(RoundedCornerShape(Radius.card)),
-                            isOnline = isOnline,
+                        var sleeveFlipped by remember { mutableStateOf(false) }
+                        SleeveFlip(
+                            flipped = sleeveFlipped,
+                            onToggle = { sleeveFlipped = !sleeveFlipped },
+                            size = artSize,
+                            front = {
+                                AlbumCoverArt(
+                                    coverArtUrl = coverArtUrl,
+                                    coverArtId = album?.coverArtId,
+                                    contentDescription = album?.title ?: "",
+                                    modifier = Modifier
+                                        .size(artSize)
+                                        .clip(RoundedCornerShape(Radius.card)),
+                                    isOnline = isOnline,
+                                )
+                            },
+                            back = {
+                                BackOfSleeve(
+                                    album = album,
+                                    songs = songs,
+                                    downloadState = downloadState,
+                                    modifier = Modifier.size(artSize),
+                                )
+                            },
                         )
                     }
 
