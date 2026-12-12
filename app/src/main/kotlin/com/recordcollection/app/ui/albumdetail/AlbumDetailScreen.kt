@@ -9,6 +9,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.border
 import com.recordcollection.app.ui.common.SectionHeader
 import com.recordcollection.app.ui.theme.AppColor
 import com.recordcollection.app.ui.theme.Radius
@@ -197,13 +202,15 @@ fun AlbumDetailScreen(
 
     val playbackState by playbackViewModel.state.collectAsStateWithLifecycle()
     val isThisAlbumActive = playbackState.isActive && playbackState.albumId == album?.id
+    val finishedAlbumId by com.recordcollection.app.service.RecordEnd.finishedAlbumId.collectAsStateWithLifecycle()
+    val recordEnded = finishedAlbumId != null && finishedAlbumId == album?.id && !playbackState.isPlaying
 
     Scaffold(
         containerColor = DarkBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(album?.title ?: "Album", color = Color.White) },
+                title = {},
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp) {
@@ -222,108 +229,115 @@ fun AlbumDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // 1. Header: centered art + metadata below
+            // 1. The sleeve: full width, square corners, hairline edge
             item {
                 val coverArtUrl = remember(album?.coverArtId) {
-                    album?.coverArtId?.let { viewModel.getCoverArtUrl(it, 600) }
+                    album?.coverArtId?.let { viewModel.getCoverArtUrl(it, 800) }
                 }
+                val sleeveShape = RoundedCornerShape(2.dp)
+                AlbumCoverArt(
+                    coverArtUrl = coverArtUrl,
+                    coverArtId = album?.coverArtId,
+                    contentDescription = album?.title ?: "",
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(sleeveShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.07f), sleeveShape),
+                    isOnline = isOnline,
+                )
+            }
+
+            // 2. Spine line, title and the pressing note
+            item {
+                val currentAlbum = album
+                val hasArtist = currentAlbum?.artistId?.isNotEmpty() == true
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .padding(start = 20.dp, end = 20.dp, top = 18.dp),
                 ) {
-                    // Centered square cover art, full width minus 40dp padding, max 280dp
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val artSize = minOf(maxWidth, 280.dp)
-                        AlbumCoverArt(
-                            coverArtUrl = coverArtUrl,
-                            coverArtId = album?.coverArtId,
-                            contentDescription = album?.title ?: "",
-                            modifier = Modifier
-                                .size(artSize)
-                                .clip(RoundedCornerShape(Radius.card)),
-                            isOnline = isOnline,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Metadata column
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                        // Title + star on the same row
-                        val currentAlbum = album
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = album?.title ?: "",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (currentAlbum != null) {
-                                IconButton(
-                                    onClick = { viewModel.toggleAlbumStar(currentAlbum) },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (currentAlbum.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                        contentDescription = if (currentAlbum.starred) "Remove from favourites" else "Add to favourites",
-                                        tint = if (currentAlbum.starred) Color(0xFFFFC107) else Color.White.copy(alpha = 0.4f),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Artist name (tappable)
-                        val hasArtist = album?.artistId?.isNotEmpty() == true
                         Text(
-                            text = album?.artistName ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = if (hasArtist) 0.9f else 0.6f),
+                            text = (currentAlbum?.artistName ?: "").uppercase(),
+                            fontSize = 11.sp,
+                            letterSpacing = 1.4.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hasArtist) Color.White.copy(alpha = 0.75f) else AppColor.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable(
-                                enabled = hasArtist,
-                                onClick = { album?.artistId?.let { onNavigateToArtist(it) } },
-                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(
+                                    enabled = hasArtist,
+                                    onClick = { currentAlbum?.artistId?.let { onNavigateToArtist(it) } },
+                                ),
                         )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Metadata row: year · tracks · duration on one line
-                        val metaParts = buildList {
-                            album?.year?.let { add(it.toString()) }
-                            if (songs.isNotEmpty()) add("${songs.size} ${if (songs.size == 1) "track" else "tracks"}")
-                            val totalSeconds = songs.sumOf { it.duration }
-                            if (totalSeconds > 0) add(formatDuration(totalSeconds))
-                        }
-                        if (metaParts.isNotEmpty()) {
+                        currentAlbum?.year?.let {
                             Text(
-                                text = metaParts.joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.55f),
+                                text = it.toString(),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = AppColor.TextSecondary,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = currentAlbum?.title ?: "",
+                            fontSize = 24.sp,
+                            lineHeight = 29.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (currentAlbum != null) {
+                            IconButton(
+                                onClick = { viewModel.toggleAlbumStar(currentAlbum) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (currentAlbum.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = if (currentAlbum.starred) "Remove from favourites" else "Add to favourites",
+                                    tint = if (currentAlbum.starred) Color(0xFFFFC107) else Color.White.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // The "pressing" note, in a label-print face
+                    val note = remember(songs) { pressingNote(songs) }
+                    if (note.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        note.forEach { line ->
+                            Text(
+                                text = line,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 17.sp,
+                                color = AppColor.TextSecondary,
                             )
                         }
                     }
                 }
             }
 
-            // 3. Action buttons
+            // 3. Play and download
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Button(
@@ -355,7 +369,26 @@ fun AlbumDetailScreen(
                 }
             }
 
-            // 4. Loading spinner
+            // 4. End of the record: the needle has lifted
+            if (recordEnded && songs.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.width(18.dp).height(1.dp).background(AppColor.TextTertiary))
+                        Text(
+                            text = "End of record · ${formatDuration(songs.sumOf { it.duration })}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = AppColor.TextTertiary,
+                        )
+                    }
+                }
+            }
+
+            // 5. Loading spinner
             if (isLoadingSongs && songs.isEmpty()) {
                 item {
                     Box(
@@ -369,19 +402,28 @@ fun AlbumDetailScreen(
                 }
             }
 
-            // 5. Track list header
-            item {
-                SectionHeader(title = "Tracks")
-            }
-
-            // 6. Tracks
-            itemsIndexed(songs) { index, song ->
-                TrackRow(
-                    song = song,
-                    isCurrentlyPlaying = isThisAlbumActive && playbackState.currentIndex == index,
-                    onClick = { playAlbum(songs, album, index) },
-                    onStarClick = { viewModel.toggleSongStar(song) },
-                )
+            // 6. Tracks, grouped by real disc when there is more than one
+            val multiDisc = songs.map { it.discNumber.coerceAtLeast(1) }.distinct().size > 1
+            songs.forEachIndexed { index, song ->
+                val disc = song.discNumber.coerceAtLeast(1)
+                val startsDisc = multiDisc && (index == 0 || songs[index - 1].discNumber.coerceAtLeast(1) != disc)
+                if (startsDisc) {
+                    item(key = "disc-$disc-$index") {
+                        val runtime = songs.filter { it.discNumber.coerceAtLeast(1) == disc }.sumOf { it.duration }
+                        DiscHeader(disc = disc, runtimeSeconds = runtime)
+                    }
+                }
+                item(key = song.id) {
+                    val playing = isThisAlbumActive && playbackState.currentIndex == index
+                    TrackRow(
+                        song = song,
+                        isCurrentlyPlaying = playing,
+                        progress = if (playing && playbackState.durationMs > 0)
+                            (playbackState.positionMs.toFloat() / playbackState.durationMs).coerceIn(0f, 1f) else null,
+                        onClick = { playAlbum(songs, album, index) },
+                        onStarClick = { viewModel.toggleSongStar(song) },
+                    )
+                }
             }
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -472,61 +514,131 @@ private fun DownloadButton(
 private fun TrackRow(
     song: SongEntity,
     isCurrentlyPlaying: Boolean,
+    progress: Float?,
     onClick: () -> Unit,
     onStarClick: () -> Unit,
 ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isCurrentlyPlaying) AppColor.ElevatedSurface else Color.Transparent),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(start = 20.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.width(32.dp), contentAlignment = Alignment.CenterStart) {
+                if (isCurrentlyPlaying) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = "Now playing",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                } else {
+                    Text(
+                        text = "%02d".format(song.trackNumber),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.35f),
+                    )
+                }
+            }
+
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Text(
+                text = formatDuration(song.duration),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.5f),
+            )
+
+            IconButton(
+                onClick = onStarClick,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = if (song.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    contentDescription = if (song.starred) "Remove from favourites" else "Add to favourites",
+                    tint = if (song.starred) Color(0xFFFFC107) else Color.White.copy(alpha = 0.4f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        // The playing track carries its own thin progress line.
+        if (progress != null) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 52.dp, end = 20.dp, bottom = 8.dp)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(1.dp)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(2.dp)
+                        .background(Color.White, RoundedCornerShape(1.dp)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscHeader(disc: Int, runtimeSeconds: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(start = 20.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (isCurrentlyPlaying) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = "Now playing",
-                tint = Color.White,
-                modifier = Modifier
-                    .width(32.dp)
-                    .size(18.dp),
-            )
-        } else {
-            Text(
-                text = song.trackNumber.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.35f),
-                modifier = Modifier.width(32.dp),
-            )
-        }
-
         Text(
-            text = song.title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            text = "DISC $disc",
+            fontSize = 10.sp,
+            letterSpacing = 1.4.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = AppColor.TextTertiary,
         )
-
-        Spacer(modifier = Modifier.width(8.dp))
-
         Text(
-            text = formatDuration(song.duration),
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.5f),
+            text = formatDuration(runtimeSeconds),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            color = AppColor.TextTertiary,
         )
-
-        IconButton(
-            onClick = onStarClick,
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(
-                imageVector = if (song.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                contentDescription = if (song.starred) "Remove from favourites" else "Add to favourites",
-                tint = if (song.starred) Color(0xFFFFC107) else Color.White.copy(alpha = 0.4f),
-                modifier = Modifier.size(18.dp),
-            )
-        }
     }
+}
+
+/** Two short lines in the style of label print: formats and bitrate, then counts and runtime. */
+private fun pressingNote(songs: List<SongEntity>): List<String> {
+    if (songs.isEmpty()) return emptyList()
+    val formats = songs.mapNotNull { it.suffix?.takeIf(String::isNotBlank)?.uppercase() }.distinct()
+    val rates = songs.mapNotNull { it.bitRate?.takeIf { r -> r > 0 } }
+    val first = buildList {
+        if (formats.isNotEmpty()) add(formats.joinToString(" / "))
+        if (rates.isNotEmpty()) add("avg ${rates.average().toInt()} kbps")
+    }
+    val discs = songs.map { it.discNumber.coerceAtLeast(1) }.distinct().size
+    val second = buildList {
+        add("${songs.size} ${if (songs.size == 1) "track" else "tracks"}")
+        if (discs > 1) add("$discs discs")
+        val total = songs.sumOf { it.duration }
+        if (total > 0) add(formatDuration(total))
+    }
+    return listOfNotNull(first.takeIf { it.isNotEmpty() }?.joinToString(" · "), second.joinToString(" · "))
 }
