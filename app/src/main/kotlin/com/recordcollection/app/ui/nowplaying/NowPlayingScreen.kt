@@ -151,17 +151,16 @@ fun NowPlayingScreen(
                 },
             )
 
-            // Artwork: weight(1f) fills space between TopAppBar and controls.
-            // BoxWithConstraints lets us compute the square side from available space.
+            // Artwork: as wide as the screen allows (but never so tall the controls are pushed off), straight
+            // under the top bar, with the controls following it. Spare height falls at the bottom.
+            val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp),
-                // Sits right above the title; any spare height goes under the top bar instead of between cover and text.
-                contentAlignment = Alignment.BottomCenter,
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                val sideLength = minOf(maxWidth, maxHeight)
+                val sideLength = minOf(maxWidth, screenH - 440.dp)
                 val context = LocalContext.current
                 AsyncImage(
                     model = coverArtImageRequest(context, state.coverArtUrl, state.coverArtId, isOnline),
