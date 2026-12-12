@@ -199,7 +199,11 @@ fun AlbumFlipView(
     }
 }
 
-/** A thin bar along the bottom: drag or tap to move through the whole crate. */
+/**
+ * A thin bar along the bottom: drag or tap to move through the whole crate. The bar is cut into equal
+ * segments, one per section (letter or decade), so the labels are evenly spaced whatever the number of
+ * records in each. Within a segment the thumb moves in proportion to the records of that section.
+ */
 @Composable
 private fun JumpBar(
     count: Int,
@@ -209,37 +213,42 @@ private fun JumpBar(
     modifier: Modifier = Modifier,
 ) {
     if (count < 2) return
+    // No sections (or just one): the whole bar is one segment.
+    val segs = if (sections.size >= 2) sections else listOf("" to 0)
+    val n = segs.size
+    fun startOf(k: Int) = segs[k].second
+    fun endOf(k: Int) = if (k + 1 < n) segs[k + 1].second else count
+
     BoxWithConstraints(modifier = modifier.fillMaxWidth().height(60.dp)) {
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
         val density = LocalDensity.current
-        // The labels that fit, with where each sits. Taps and drags near one snap to its first record.
-        val shown = remember(sections, count, widthPx) {
-            val minGap = with(density) { 22.dp.toPx() }
-            val out = mutableListOf<Triple<String, Int, Float>>()
-            var lastX = -100f
-            sections.forEach { (label, index) ->
-                val x = (index.toFloat() / (count - 1)) * widthPx
-                if (x - lastX >= minGap) { lastX = x; out.add(Triple(label, index, x)) }
-            }
-            out
-        }
+        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val segPx = widthPx / n
         val snapPx = with(density) { 12.dp.toPx() }
+
         fun seek(x: Float) {
-            val near = shown.minByOrNull { kotlin.math.abs(it.third - x) }
-            if (near != null && kotlin.math.abs(near.third - x) <= snapPx) { onSeek(near.second); return }
-            val f = (x / widthPx).coerceIn(0f, 1f)
-            onSeek((f * (count - 1)).roundToInt())
+            // Near a label: land on that section's first record.
+            if (sections.size >= 2) {
+                val k = ((x + segPx / 2) / segPx).toInt().coerceIn(0, n - 1)
+                if (kotlin.math.abs(x - k * segPx) <= snapPx) { onSeek(startOf(k)); return }
+            }
+            val f = (x / segPx).coerceIn(0f, n.toFloat())
+            val k = f.toInt().coerceIn(0, n - 1)
+            val len = (endOf(k) - startOf(k)).coerceAtLeast(1)
+            onSeek((startOf(k) + ((f - k) * len).toInt()).coerceIn(startOf(k), (startOf(k) + len - 1).coerceAtMost(count - 1)))
         }
-        val fraction = position.toFloat() / (count - 1)
+
+        // Where the thumb is: its segment plus how far through that section's records it is.
+        val k = (0 until n).lastOrNull { startOf(it) <= position } ?: 0
+        val within = (position - startOf(k)).toFloat() / (endOf(k) - startOf(k)).coerceAtLeast(1)
+        val fraction = ((k + within) / n).coerceIn(0f, 1f)
         val barWidth = maxWidth
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(count) { detectTapGestures { seek(it.x) } }
-                .pointerInput(count) { detectHorizontalDragGestures { change, _ -> change.consume(); seek(change.position.x) } },
+                .pointerInput(count, n) { detectTapGestures { seek(it.x) } }
+                .pointerInput(count, n) { detectHorizontalDragGestures { change, _ -> change.consume(); seek(change.position.x) } },
         ) {
-            // Track and progress
             Box(Modifier.align(Alignment.TopStart).padding(top = 10.dp).fillMaxWidth().height(3.dp)
                 .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f)))
             Box(Modifier.align(Alignment.TopStart).padding(top = 10.dp).fillMaxWidth(fraction).height(3.dp)
@@ -252,15 +261,16 @@ private fun JumpBar(
                     .clip(CircleShape)
                     .background(Color.White),
             )
-            // Section labels at their proportional positions, skipping ones that would crowd.
-            shown.forEach { (label, _, x) ->
-                Text(
-                    text = railLabel(label),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    color = AppColor.TextTertiary,
-                    modifier = Modifier.align(Alignment.TopStart).offset(x = barWidth * (x / widthPx) - 5.dp, y = 26.dp),
-                )
+            if (sections.size >= 2) {
+                segs.forEachIndexed { i, (label, _) ->
+                    Text(
+                        text = railLabel(label),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        color = if (i == k) Color.White else AppColor.TextTertiary,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = barWidth * (i.toFloat() / n) - 5.dp, y = 26.dp),
+                    )
+                }
             }
         }
     }
