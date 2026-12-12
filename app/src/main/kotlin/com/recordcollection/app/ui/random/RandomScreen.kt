@@ -206,7 +206,10 @@ fun RandomScreen(
             )
 
             if (state.earlier.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
                         text = "EARLIER PULLS",
                         fontSize = 10.sp,
@@ -215,7 +218,7 @@ fun RandomScreen(
                         color = AppColor.TextTertiary,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                         state.earlier.forEach { album ->
                             AlbumCoverArt(
                                 coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 300) },
