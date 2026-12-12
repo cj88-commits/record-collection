@@ -213,6 +213,9 @@ fun AppNavigation() {
                     onArtistClick = { artistId ->
                         navController.navigate(Screen.ArtistDetail.createRoute(artistId))
                     },
+                    onAlbumClick = { albumId, _ ->
+                        navController.navigate(Screen.AlbumDetail.createRoute(albumId))
+                    },
                 )
             }
 

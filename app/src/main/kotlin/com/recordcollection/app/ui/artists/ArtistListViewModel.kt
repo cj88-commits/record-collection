@@ -8,9 +8,13 @@ import com.recordcollection.app.RecordCollectionApp
 import com.recordcollection.app.data.api.SubsonicApiClient
 import com.recordcollection.app.data.datastore.ServerConfigStore
 import com.recordcollection.app.data.db.AppDatabase
+import com.recordcollection.app.data.db.entity.AlbumEntity
 import com.recordcollection.app.data.db.entity.ArtistEntity
+import com.recordcollection.app.data.network.ConnectivityMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -34,10 +38,16 @@ fun artistIndexLetter(name: String): String {
     return if (first.isLetter()) first.toString() else "#"
 }
 
+/** An artist and their records, oldest first: one shelf on the Artists tab. */
+data class ArtistShelf(val artist: ArtistEntity, val albums: List<AlbumEntity>)
+
 class ArtistListViewModel(
     private val db: AppDatabase,
     configStore: ServerConfigStore,
+    private val connectivityMonitor: ConnectivityMonitor,
 ) : ViewModel() {
+
+    val isOnline: StateFlow<Boolean> get() = connectivityMonitor.isOnline
 
     private var apiClient: SubsonicApiClient? = null
 
@@ -69,6 +79,32 @@ class ArtistListViewModel(
             initialValue = emptyList(),
         )
 
+    /** Each artist with their records in the order they were made. */
+    val shelves: StateFlow<List<ArtistShelf>> = combine(
+        artists,
+        db.albumDao().observeAll()
+            .map { list -> list.map { it.copy(downloadProgress = 0) } }
+            .distinctUntilChanged(),
+    ) { artistList, albumList ->
+        val byArtist = albumList.groupBy { it.artistId }
+        artistList.map { artist ->
+            ArtistShelf(
+                artist = artist,
+                albums = (byArtist[artist.id] ?: emptyList()).sortedWith(
+                    compareBy<AlbumEntity> { it.year?.takeIf { y -> y > 0 } ?: Int.MAX_VALUE }
+                        .thenBy { it.title.lowercase() },
+                ),
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    fun getCoverArtUrl(coverArtId: String, size: Int = 300): String? =
+        apiClient?.getCoverArtUrl(coverArtId, size)
+
     private fun fetchMissingImages(artists: List<ArtistEntity>) {
         viewModelScope.launch(Dispatchers.IO) {
             val client = apiClient ?: return@launch
@@ -93,6 +129,7 @@ class ArtistListViewModelFactory(private val context: Context) : ViewModelProvid
         return ArtistListViewModel(
             db = app.database,
             configStore = ServerConfigStore(app),
+            connectivityMonitor = app.connectivityMonitor,
         ) as T
     }
 }

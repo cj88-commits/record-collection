@@ -85,6 +85,19 @@ class SubsonicApiClient(private val config: ServerConfig) {
         body.artistInfo2?.largeImageUrl?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    /**
+     * Returns the artist's biography as plain text (HTML tags and the trailing "Read more on
+     * Last.fm" link removed), or null when the server has none. Never throws.
+     */
+    suspend fun getArtistBiography(id: String): String? = runCatching {
+        val raw = service.getArtistInfo2(id).response.artistInfo2?.biography ?: return@runCatching null
+        raw.replace(Regex("<a [^>]*>.*?</a>", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(Regex("<[^>]+>"), "")
+            .replace("&quot;", "\"").replace("&amp;", "&").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+            .trim()
+            .takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     /** Returns the artist plus their full album list. */
     suspend fun getArtist(id: String): ArtistWithAlbumsDto {
         val body = service.getArtist(id).response

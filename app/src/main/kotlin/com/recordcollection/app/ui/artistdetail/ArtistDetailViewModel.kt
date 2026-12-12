@@ -41,6 +41,11 @@ class ArtistDetailViewModel(
     /** Large image URL from getArtistInfo2 (Last.fm / MusicBrainz). Null until loaded or if unavailable. */
     val artistLargeImageUrl: StateFlow<String?> = _artistLargeImageUrl.asStateFlow()
 
+    private val _biography = MutableStateFlow<String?>(null)
+
+    /** Plain-text biography from getArtistInfo2, or null if unavailable. */
+    val biography: StateFlow<String?> = _biography.asStateFlow()
+
     private var apiClient: SubsonicApiClient? = null
 
     init {
@@ -50,6 +55,7 @@ class ArtistDetailViewModel(
                 apiClient = SubsonicApiClient(config)
                 // Fire-and-forget: errors are swallowed inside getArtistInfo
                 launch { _artistLargeImageUrl.value = apiClient?.getArtistInfo(artistId) }
+                launch { _biography.value = apiClient?.getArtistBiography(artistId) }
             }
         }
     }
