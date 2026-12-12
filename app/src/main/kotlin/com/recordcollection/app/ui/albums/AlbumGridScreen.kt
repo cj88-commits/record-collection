@@ -324,7 +324,7 @@ fun AlbumGridScreen(
                     sortOrder == AlbumSortOrder.RECENTLY_PLAYED -> {
                     FilterEmptyState(
                         icon = { Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.White.copy(alpha = 0.3f)) },
-                        message = "No recently played albums yet",
+                        message = "No recently played records yet",
                         sortBar = {
                             SortBar(
                                 sortOrder = sortOrder,
@@ -339,7 +339,7 @@ fun AlbumGridScreen(
                     sortOrder == AlbumSortOrder.STARRED -> {
                     FilterEmptyState(
                         icon = { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.White.copy(alpha = 0.3f)) },
-                        message = "No starred albums yet",
+                        message = "No starred records yet",
                         sortBar = {
                             SortBar(
                                 sortOrder = sortOrder,
@@ -354,7 +354,7 @@ fun AlbumGridScreen(
                     sortOrder == AlbumSortOrder.DOWNLOADED -> {
                     FilterEmptyState(
                         icon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.White.copy(alpha = 0.3f)) },
-                        message = "No downloaded albums yet",
+                        message = "No downloaded records yet",
                         sortBar = {
                             SortBar(
                                 sortOrder = sortOrder,
@@ -394,7 +394,7 @@ fun AlbumGridScreen(
                 !state.hasAlbums -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "No albums found",
+                            text = "No records found",
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White.copy(alpha = 0.6f),
                         )
@@ -505,7 +505,7 @@ fun AlbumGridScreen(
                                             onOfflineBlocked = {
                                                 scope.launch {
                                                     snackbarHostState.showSnackbar(
-                                                        "Not available offline. Connect to stream this album.",
+                                                        "Not available offline. Connect to stream this record.",
                                                     )
                                                 }
                                             },

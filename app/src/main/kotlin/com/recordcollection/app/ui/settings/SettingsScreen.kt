@@ -93,7 +93,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissClearDownloadsDialog,
             title = { Text("Clear all downloads?") },
-            text = { Text("All downloaded albums will be deleted from this device. This cannot be undone.") },
+            text = { Text("All downloaded records will be deleted from this device. This cannot be undone.") },
             confirmButton = {
                 TextButton(
                     onClick = viewModel::clearAllDownloads,

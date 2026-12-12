@@ -259,7 +259,7 @@ class AlbumDetailViewModel(
 
             val estimated = StorageUtils.estimatedAlbumBytes(songList)
             if (!StorageUtils.hasEnoughStorage(appContext, estimated)) {
-                _snackbarEvent.tryEmit("Not enough storage to download this album")
+                _snackbarEvent.tryEmit("Not enough storage to download this record")
                 return@launch
             }
 

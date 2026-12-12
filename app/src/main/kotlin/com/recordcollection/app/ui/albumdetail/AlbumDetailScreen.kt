@@ -146,7 +146,7 @@ fun AlbumDetailScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete downloaded album?") },
+            title = { Text("Delete downloaded record?") },
             text = { Text("All downloaded tracks will be removed from this device.") },
             confirmButton = {
                 TextButton(
@@ -203,7 +203,7 @@ fun AlbumDetailScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(album?.title ?: "Album", color = Color.White) },
+                title = { Text(album?.title ?: "Record", color = Color.White) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp) {

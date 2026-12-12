@@ -312,8 +312,8 @@ private fun AppBottomBar(
                     restoreState = true
                 }
             },
-            icon = { NavIcon(Icons.Filled.Home, "Albums", currentRoute == Screen.Albums.route) },
-            label = { Text("Albums") },
+            icon = { NavIcon(Icons.Filled.Home, "Records", currentRoute == Screen.Albums.route) },
+            label = { Text("Records") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,

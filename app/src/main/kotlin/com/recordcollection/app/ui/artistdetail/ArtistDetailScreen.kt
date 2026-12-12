@@ -158,7 +158,7 @@ fun ArtistDetailScreen(
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                text = "No albums found for this artist.",
+                                text = "No records found for this artist.",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = Color.White.copy(alpha = 0.6f),
                             )

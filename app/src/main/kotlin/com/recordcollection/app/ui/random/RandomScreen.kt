@@ -102,7 +102,7 @@ fun RandomScreen(
             Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
                 if (state.loaded) {
                     Text(
-                        text = "No albums in library",
+                        text = "No records in library",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color.White.copy(alpha = 0.6f),
                     )

@@ -6,16 +6,16 @@ A self-hosted music player for Android, built for [Subsonic](http://www.subsonic
 
 ## What it is
 
-Record Collection is a minimal, album-first Android client for your self-hosted music library. It connects to any Subsonic-compatible server, syncs your album catalogue locally, and lets you stream or download your music — no streaming service required.
+Record Collection is a minimal, record-first Android client for your self-hosted music library. It connects to any Subsonic-compatible server, syncs your record catalogue locally, and lets you stream or download your music — no streaming service required.
 
 ---
 
 ## Features
 
-- **Album grid** — browse your library sorted A–Z, by decade, recently played, starred, or downloaded
-- **Artist view** — collapsing hero with per-artist album grid
+- **Records** — browse your library sorted A–Z, by decade, recently played, starred, or downloaded
+- **Artist view** — per-artist records, oldest first
 - **Streaming** — configurable quality per network type (WiFi / mobile); original or Opus transcoding
-- **Offline playback** — download albums for playback without a connection
+- **Offline playback** — download records for playback without a connection
 - **Now Playing** — full-screen player with seek bar, buffered position, and track list
 - **Persistent playback** — Media3 `MediaSessionService`; resumes after restart
 - **Scrobbling** — last.fm-compatible scrobbling via the Subsonic API
