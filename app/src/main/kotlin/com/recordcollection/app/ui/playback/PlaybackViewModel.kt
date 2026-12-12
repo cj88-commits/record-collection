@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -110,8 +111,22 @@ class PlaybackViewModel(private val context: Context) : ViewModel() {
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private var pollJob: Job? = null
 
+    /** The album currently loaded, kept so its upcoming tracks can be re-pointed if the network changes. */
+    private data class LoadedQueue(
+        val songs: List<SongEntity>,
+        val album: AlbumEntity,
+        val config: ServerConfig,
+        val coverArtUrl: String?,
+    )
+    private var lastQueue: LoadedQueue? = null
+
     init {
         connectToService()
+        // Wi-Fi <-> mobile data while an album is playing: the track that is playing carries on, but the
+        // tracks after it switch to the quality set for the new network, so mobile data isn't drained.
+        viewModelScope.launch {
+            connectivityMonitor.isOnWifi.drop(1).collect { rebuildUpcomingTracks() }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val config = ServerConfigStore(context).serverConfig.first()
@@ -350,7 +365,9 @@ class PlaybackViewModel(private val context: Context) : ViewModel() {
                 isOnWifi = connectivityMonitor.isOnWifi.value,
                 isOnline = isOnline,
                 artworkBitmap = artworkBitmap,
+                streaming = StreamingConfigStore(context).streamingConfig.first(),
             )
+            lastQueue = LoadedQueue(songs, album, config, coverArtUrl)
             controller.setMediaItems(mediaItems, startIndex, 0L)
             controller.prepare()
             controller.play()
@@ -368,6 +385,25 @@ class PlaybackViewModel(private val context: Context) : ViewModel() {
                 }
             }
         }
+    }
+
+    private suspend fun rebuildUpcomingTracks() {
+        val controller = mediaController ?: return
+        val queue = lastQueue ?: return
+        val count = controller.mediaItemCount
+        val next = controller.currentMediaItemIndex + 1
+        if (count == 0 || next >= count) return
+
+        val items = PlaybackService.MediaItemBuilder.buildMediaItems(
+            queue.songs, queue.album, queue.config, queue.coverArtUrl,
+            isOnWifi = connectivityMonitor.isOnWifi.value,
+            isOnline = connectivityMonitor.isOnline.value,
+            streaming = StreamingConfigStore(context).streamingConfig.first(),
+        )
+        // Only touch the queue if it is still this album, unchanged.
+        if (items.size != count || controller.getMediaItemAt(0).mediaId != items[0].mediaId) return
+        controller.replaceMediaItems(next, count, items.subList(next, count))
+        Timber.tag("[Player]").d("Network changed: re-pointed %d upcoming tracks", count - next)
     }
 
     // ─── Stars ────────────────────────────────────────────────────────────────

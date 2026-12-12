@@ -38,6 +38,8 @@ import com.recordcollection.app.data.api.auth.TrustAllCerts
 import com.recordcollection.app.data.datastore.PlaybackConfigStore
 import com.recordcollection.app.data.datastore.ServerConfig
 import com.recordcollection.app.data.datastore.ServerConfigStore
+import com.recordcollection.app.data.datastore.StreamingConfig
+import com.recordcollection.app.data.datastore.StreamingConfigStore
 import com.recordcollection.app.data.db.AppDatabase
 import com.recordcollection.app.data.db.entity.AlbumEntity
 import com.recordcollection.app.data.db.entity.PlaybackPositionEntity
@@ -447,6 +449,7 @@ class PlaybackService : MediaSessionService() {
                 isOnWifi = connectivity.isOnWifi.value,
                 isOnline = isOnline,
                 artworkBitmap = artworkBitmap,
+                streaming = StreamingConfigStore(app).streamingConfig.first(),
             )
             val startIndex = songs.indexOfFirst { it.id == saved.songId }.coerceAtLeast(0)
 
@@ -488,8 +491,14 @@ class PlaybackService : MediaSessionService() {
             isOnWifi: Boolean,
             isOnline: Boolean,
             artworkBitmap: Bitmap? = null,
+            streaming: StreamingConfig = StreamingConfig(),
         ): List<MediaItem> {
             val baseUrl = config.serverUrl.trimEnd('/')
+            // Wi-Fi gets the Wi-Fi setting; anything else (mobile data) gets the mobile setting,
+            // so a long album can't quietly drain a data plan.
+            val onMobileData = isOnline && !isOnWifi
+            val streamFormat = if (onMobileData) streaming.mobileFormat else streaming.wifiFormat
+            val streamKbps = if (onMobileData) streaming.mobileMaxBitRate else streaming.wifiMaxBitRate
             val auth = SubsonicTokenAuth.buildAuthParams(config.username, config.password)
             // Encode artwork bitmap to bytes once for the whole album.
             // When offline, artworkBitmap is loaded from Coil's disk cache by the caller so
@@ -504,7 +513,11 @@ class PlaybackService : MediaSessionService() {
 
             return songs.map { song ->
                 val hasLocal = !song.localFilePath.isNullOrEmpty() && File(song.localFilePath).exists()
-                val streamUri = "$baseUrl/rest/stream?id=${song.id}&format=raw&${auth.asQueryString()}".toUri()
+                val streamUri = buildString {
+                    append("$baseUrl/rest/stream?id=${song.id}&format=$streamFormat")
+                    if (streamFormat != "raw" && streamKbps > 0) append("&maxBitRate=$streamKbps")
+                    append("&${auth.asQueryString()}")
+                }.toUri()
                 // Uri.fromFile produces a proper file:// URI.
                 // song.localFilePath?.toUri() calls Uri.parse() on a bare path such as
                 // /data/user/0/…, which yields a scheme-less URI — ExoPlayer then routes it to

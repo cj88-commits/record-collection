@@ -188,6 +188,13 @@ fun SettingsScreen(
                     labelOf = { it.label },
                     onSelect = viewModel::setMobileQuality,
                 )
+                Text(
+                    text = "Mobile quality applies away from Wi-Fi to keep data use down. " +
+                        "Records you have downloaded always play from the phone and use no data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
 
             // ═══════════════════════════════════════════════════
