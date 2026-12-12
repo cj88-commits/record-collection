@@ -242,7 +242,6 @@ class PlaybackService : MediaSessionService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
-                RecordEnd.finishedAlbumId.value = null
                 registerNoisyReceiver()
                 startSaveLoop()
                 reportNowPlaying(player.currentMediaItem?.mediaId ?: "")
@@ -268,7 +267,6 @@ class PlaybackService : MediaSessionService() {
                 Timber.tag("[Player]").d("Playback ended — pausing and resetting to start")
                 // Read albumId while still on the main thread before state changes
                 val albumId = player.currentMediaItem?.mediaMetadata?.extras?.getString("albumId")
-                RecordEnd.finishedAlbumId.value = albumId
                 player.pause()
                 player.seekTo(0, 0)
                 // Natural album end: clear saved position so no resume prompt appears
