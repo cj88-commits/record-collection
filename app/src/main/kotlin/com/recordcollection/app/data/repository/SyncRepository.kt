@@ -61,6 +61,12 @@ class SyncRepository(
      *
      * Songs are NOT fetched here — call [fetchAndCacheSongs] lazily on album detail open.
      */
+    /** Re-reads the whole library from the server now and waits until it has finished. */
+    suspend fun syncNow() {
+        while (_syncState.value == SyncState.SYNCING) kotlinx.coroutines.delay(300)
+        sync(force = true)
+    }
+
     fun triggerSync(force: Boolean = false) {
         if (_syncState.value == SyncState.SYNCING) return
         scope.launch { sync(force) }

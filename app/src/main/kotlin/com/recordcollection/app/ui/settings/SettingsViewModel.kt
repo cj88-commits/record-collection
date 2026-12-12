@@ -105,6 +105,9 @@ data class SettingsUiState(
     val imageCacheSizeLimit: ImageCacheSizeLimit = ImageCacheSizeLimit.MB_1024,
     val currentCacheSizeMb: Long = 0L,
     val showClearCacheDialog: Boolean = false,
+    // Library scan
+    val scanning: Boolean = false,
+    val scanStatusText: String? = null,
 ) {
     sealed interface TestResult {
         data class Success(val serverName: String) : TestResult
@@ -132,6 +135,8 @@ class SettingsViewModel(
     private val downloadConfigStore: DownloadConfigStore,
     private val downloadRepository: DownloadRepository,
     private val imageCacheConfigStore: ImageCacheConfigStore,
+    private val syncRepository: com.recordcollection.app.data.repository.SyncRepository,
+    private val connectivityMonitor: com.recordcollection.app.data.network.ConnectivityMonitor,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -403,6 +408,33 @@ class SettingsViewModel(
         _uiState.update { it.copy(showClearCacheDialog = false) }
     }
 
+    /**
+     * Asks the server to rescan its files (so new or changed cover art is picked up), re-reads the whole
+     * library, and drops the cached images so the new art is fetched.
+     */
+    fun scanLibrary() {
+        if (_uiState.value.scanning) return
+        if (!connectivityMonitor.isOnline.value) { _snackbarEvent.tryEmit("Connect to your server to scan the library"); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(scanning = true, scanStatusText = "Server is scanning…") }
+            var note: String? = null
+            try {
+                val config = configStore.serverConfig.first()
+                SubsonicApiClient(config).scanLibrary()
+            } catch (e: Exception) {
+                Timber.tag("[Sync]").w(e, "Server scan failed")
+                note = "The server did not start a scan (${e.message ?: "error"}); refreshed from what it already has."
+            }
+            _uiState.update { it.copy(scanStatusText = "Reading the library…") }
+            syncRepository.syncNow()
+            val loader = SingletonImageLoader.get(appContext)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+            _uiState.update { it.copy(scanning = false, scanStatusText = null, currentCacheSizeMb = 0L) }
+            _snackbarEvent.tryEmit(note ?: "Library scanned. Cover art will refresh as you browse.")
+        }
+    }
+
     fun clearImageCache() {
         _uiState.update { it.copy(showClearCacheDialog = false) }
         viewModelScope.launch(Dispatchers.IO) {
@@ -426,6 +458,8 @@ class SettingsViewModelFactory(private val context: Context) : ViewModelProvider
             downloadConfigStore = app.downloadConfigStore,
             downloadRepository = app.downloadRepository,
             imageCacheConfigStore = app.imageCacheConfigStore,
+            syncRepository = app.syncRepository,
+            connectivityMonitor = app.connectivityMonitor,
         ) as T
     }
 }

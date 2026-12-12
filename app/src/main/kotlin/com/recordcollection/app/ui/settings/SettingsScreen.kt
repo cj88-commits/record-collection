@@ -247,6 +247,21 @@ fun SettingsScreen(
                 )
             }
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !state.scanning, onClick = viewModel::scanLibrary)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Text("Scan library", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = state.scanStatusText
+                        ?: "Asks your server to rescan its files, then refreshes records and cover art here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.55f),
+                )
+            }
+
             // ═══════════════════════════════════════════════════
             // SCROBBLING
             // ═══════════════════════════════════════════════════

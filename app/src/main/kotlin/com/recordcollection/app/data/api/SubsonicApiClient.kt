@@ -62,6 +62,20 @@ class SubsonicApiClient(private val config: ServerConfig) {
         }
     }
 
+    /** Asks the server to rescan its music folder, then waits for it to finish (up to [timeoutMs]). */
+    suspend fun scanLibrary(timeoutMs: Long = 5 * 60_000L) {
+        val first = service.startScan().response
+        checkStatus(first.status, first.error?.message)
+        var scanning = first.scanStatus?.scanning == true
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (scanning && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(1500)
+            val s = service.getScanStatus().response
+            checkStatus(s.status, s.error?.message)
+            scanning = s.scanStatus?.scanning == true
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Artists
     // -------------------------------------------------------------------------

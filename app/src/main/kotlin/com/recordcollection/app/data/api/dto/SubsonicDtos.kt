@@ -93,6 +93,19 @@ data class StarResponseDto(
     @SerializedName("subsonic-response") val response: BaseBodyDto,
 )
 
+data class ScanStatusResponseDto(
+    @SerializedName("subsonic-response") val response: ScanStatusBodyDto,
+)
+
+data class ScanStatusBodyDto(
+    val status: String,
+    val version: String,
+    val scanStatus: ScanStatusDto? = null,
+    val error: SubsonicErrorDto? = null,
+)
+
+data class ScanStatusDto(val scanning: Boolean = false, val count: Long? = null)
+
 data class BaseBodyDto(
     val status: String,
     val version: String,

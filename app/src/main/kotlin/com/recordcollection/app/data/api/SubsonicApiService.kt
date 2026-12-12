@@ -6,6 +6,7 @@ import com.recordcollection.app.data.api.dto.ArtistInfo2ResponseDto
 import com.recordcollection.app.data.api.dto.ArtistResponseDto
 import com.recordcollection.app.data.api.dto.ArtistsResponseDto
 import com.recordcollection.app.data.api.dto.PingResponseDto
+import com.recordcollection.app.data.api.dto.ScanStatusResponseDto
 import com.recordcollection.app.data.api.dto.StarResponseDto
 import retrofit2.http.GET
 import retrofit2.http.Query
@@ -23,6 +24,12 @@ internal interface SubsonicApiService {
 
     @GET("rest/ping")
     suspend fun ping(): PingResponseDto
+
+    @GET("rest/startScan")
+    suspend fun startScan(): ScanStatusResponseDto
+
+    @GET("rest/getScanStatus")
+    suspend fun getScanStatus(): ScanStatusResponseDto
 
     @GET("rest/getArtists")
     suspend fun getArtists(): ArtistsResponseDto
