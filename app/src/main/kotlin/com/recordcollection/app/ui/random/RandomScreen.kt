@@ -111,16 +111,26 @@ fun RandomScreen(
             return@Scaffold
         }
 
-        BoxWithConstraints(Modifier.fillMaxSize().padding(innerPadding)) {
-            val sleeve = minOf(maxWidth * 0.74f, maxHeight * 0.46f)
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.height(16.dp))
-
-                Crossfade(targetState = current, label = "pull") { album ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // The sleeve takes whatever height is left after the fixed parts below it, so the
+        // earlier-pulls strip can never be pushed off the bottom of the screen.
+        Column(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Crossfade(
+                targetState = current,
+                label = "pull",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { album ->
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val sleeve = minOf(maxWidth * 0.74f, maxHeight)
                         val shape = RoundedCornerShape(3.dp)
                         AlbumCoverArt(
                             coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 600) },
@@ -132,94 +142,91 @@ fun RandomScreen(
                                 .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), shape)
                                 .clickable { onAlbumClick(album.id, album.title) },
                         )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            text = album.title,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
-                        Text(
-                            text = album.artistName,
-                            fontSize = 15.sp,
-                            color = AppColor.TextSecondary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-                        )
-                        Text(
-                            text = detailLine(album),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            color = AppColor.TextSecondary,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
                     }
-                }
-
-                state.reason?.let {
                     Text(
-                        text = it,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = AppColor.TextTertiary,
+                        text = album.title,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                    Text(
+                        text = album.artistName,
+                        fontSize = 15.sp,
+                        color = AppColor.TextSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                    )
+                    Text(
+                        text = detailLine(album),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = AppColor.TextSecondary,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
+            }
 
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Button(
-                        onClick = { onAlbumClick(current.id, current.title) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    ) { Text("Open record") }
-                    OutlinedButton(
-                        onClick = { viewModel.pull() },
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    ) { Text("Pull another") }
-                }
-
+            state.reason?.let {
                 Text(
-                    text = "or shake the phone",
+                    text = it,
+                    fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = AppColor.TextTertiary,
-                    modifier = Modifier.padding(top = 8.dp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
+            }
 
-                Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = { onAlbumClick(current.id, current.title) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                ) { Text("Open record") }
+                OutlinedButton(
+                    onClick = { viewModel.pull() },
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                ) { Text("Pull another") }
+            }
 
-                if (state.earlier.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                        Text(
-                            text = "EARLIER PULLS",
-                            fontSize = 10.sp,
-                            letterSpacing = 1.4.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AppColor.TextTertiary,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.earlier.forEach { album ->
-                                AlbumCoverArt(
-                                    coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 300) },
-                                    coverArtId = album.coverArtId,
-                                    contentDescription = album.title,
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)), RoundedCornerShape(2.dp))
-                                        .clickable { viewModel.bringBack(album) },
-                                )
-                            }
+            Text(
+                text = "or shake the phone",
+                fontSize = 11.sp,
+                color = AppColor.TextTertiary,
+                modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+            )
+
+            if (state.earlier.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                    Text(
+                        text = "EARLIER PULLS",
+                        fontSize = 10.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AppColor.TextTertiary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.earlier.forEach { album ->
+                            AlbumCoverArt(
+                                coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 300) },
+                                coverArtId = album.coverArtId,
+                                contentDescription = album.title,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)), RoundedCornerShape(2.dp))
+                                    .clickable { viewModel.bringBack(album) },
+                            )
                         }
                     }
                 }
