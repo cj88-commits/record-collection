@@ -47,6 +47,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recordcollection.app.data.db.entity.AlbumEntity
+import com.recordcollection.app.data.db.entity.DownloadState
+import com.recordcollection.app.ui.common.DownloadedMark
 import com.recordcollection.app.ui.common.AlbumCoverArt
 import com.recordcollection.app.ui.common.DarkBackground
 import com.recordcollection.app.ui.theme.AppColor
@@ -132,16 +134,23 @@ fun RandomScreen(
                     ) {
                         val sleeve = minOf(maxWidth * 0.74f, maxHeight)
                         val shape = RoundedCornerShape(3.dp)
-                        AlbumCoverArt(
-                            coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 600) },
-                            coverArtId = album.coverArtId,
-                            contentDescription = album.title,
+                        Box(
                             modifier = Modifier
                                 .size(sleeve)
                                 .clip(shape)
                                 .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), shape)
                                 .clickable { onAlbumClick(album.id, album.title) },
-                        )
+                        ) {
+                            AlbumCoverArt(
+                                coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 600) },
+                                coverArtId = album.coverArtId,
+                                contentDescription = album.title,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (album.downloadState == DownloadState.COMPLETE) {
+                                DownloadedMark(Modifier.align(Alignment.BottomEnd).padding(10.dp), size = 22.dp)
+                            }
+                        }
                     }
                     Text(
                         text = album.title,
@@ -172,6 +181,16 @@ fun RandomScreen(
                 }
             }
 
+            if (state.offline) {
+                Text(
+                    text = "Offline: drawing from the ${state.poolSize} ${if (state.poolSize == 1) "record" else "records"} on this phone",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = AppColor.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                )
+            }
             state.reason?.let {
                 Text(
                     text = it,

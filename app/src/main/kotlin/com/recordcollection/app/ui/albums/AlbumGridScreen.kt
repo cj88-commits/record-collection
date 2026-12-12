@@ -287,7 +287,13 @@ fun AlbumGridScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (!state.isOnline) OfflineBanner()
+            if (!state.isOnline) {
+                OnPhoneBanner(
+                    onPhoneOnly = state.onPhoneOnly,
+                    count = state.onPhoneCount,
+                    onToggle = { viewModel.setOnPhoneOnly(!state.onPhoneOnly) },
+                )
+            }
             if (syncFailed) SyncFailedBanner(onRetry = { if (state.isOnline) viewModel.refresh() })
 
             when {
@@ -306,6 +312,8 @@ fun AlbumGridScreen(
                             onDecade = viewModel::setDecade,
                             findOpen = findOpen,
                             onToggleFind = { findOpen = !findOpen },
+                            onPhoneOnly = state.onPhoneOnly,
+                            onToggleOnPhone = { viewModel.setOnPhoneOnly(!state.onPhoneOnly) },
                         )
                         if (findOpen) FindField(filters.query, viewModel::setQuery) { findOpen = false }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -366,6 +374,31 @@ fun AlbumGridScreen(
                     )
                 }
 
+                !state.hasAlbums && state.onPhoneOnly && !filters.isActive && isApiClientReady && !isActivelySyncing -> {
+                    Column {
+                        SortBar(
+                            sortOrder = sortOrder,
+                            onSortOrderSelected = viewModel::setSortOrder,
+                            jumpToLabel = null,
+                            onJumpToClick = {},
+                            onPhoneOnly = true,
+                            onToggleOnPhone = { viewModel.setOnPhoneOnly(false) },
+                        )
+                        Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("No records on this phone", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Download a record while you are online and it will be here without a signal. " +
+                                        "Open a record and tap the download button.",
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 !state.hasAlbums && isSyncing -> {
                     // SINGLE SPINNER — do not add additional loading indicators
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -414,6 +447,8 @@ fun AlbumGridScreen(
                         onDecade = viewModel::setDecade,
                         findOpen = findOpen,
                         onToggleFind = { findOpen = !findOpen },
+                        onPhoneOnly = state.onPhoneOnly,
+                        onToggleOnPhone = { viewModel.setOnPhoneOnly(!state.onPhoneOnly) },
                     )
                     if (findOpen) FindField(filters.query, viewModel::setQuery) { findOpen = false }
                     if (viewMode == BrowseMode.FLIP) {
@@ -552,6 +587,8 @@ private fun SortBar(
     onDecade: ((Int?) -> Unit)? = null,
     findOpen: Boolean = false,
     onToggleFind: (() -> Unit)? = null,
+    onPhoneOnly: Boolean = false,
+    onToggleOnPhone: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -573,6 +610,10 @@ private fun SortBar(
                     )
                 }
             }
+        }
+
+        if (onToggleOnPhone != null) {
+            BrowseChip(label = "On this phone", active = onPhoneOnly, onClick = onToggleOnPhone)
         }
 
         if (jumpToLabel != null) {
@@ -633,7 +674,7 @@ private fun FilterEmptyState(
 // ─── Banners ──────────────────────────────────────────────────────────────────
 
 @Composable
-private fun OfflineBanner() {
+private fun OnPhoneBanner(onPhoneOnly: Boolean, count: Int, onToggle: () -> Unit) {
     Surface(color = Color(0xFF1A1A1A), modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -647,9 +688,18 @@ private fun OfflineBanner() {
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Offline — showing cached library",
+                text = if (onPhoneOnly) "Offline. Showing the $count ${if (count == 1) "record" else "records"} on this phone."
+                else "Offline. Records without a tick need a connection.",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (onPhoneOnly) "Show all" else "On this phone",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onToggle).padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
             )
         }
     }

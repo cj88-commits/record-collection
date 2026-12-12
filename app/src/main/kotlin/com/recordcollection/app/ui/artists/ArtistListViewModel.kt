@@ -9,12 +9,14 @@ import com.recordcollection.app.data.api.SubsonicApiClient
 import com.recordcollection.app.data.datastore.ServerConfigStore
 import com.recordcollection.app.data.db.AppDatabase
 import com.recordcollection.app.data.db.entity.AlbumEntity
+import com.recordcollection.app.data.db.entity.DownloadState
 import com.recordcollection.app.data.db.entity.ArtistEntity
 import com.recordcollection.app.data.network.ConnectivityMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -39,7 +41,8 @@ fun artistIndexLetter(name: String): String {
 }
 
 /** An artist and their records, oldest first: one shelf on the Artists tab. */
-data class ArtistShelf(val artist: ArtistEntity, val albums: List<AlbumEntity>)
+/** [albums] is what is shown; [totalCount] is every record by the artist in the library. */
+data class ArtistShelf(val artist: ArtistEntity, val albums: List<AlbumEntity>, val totalCount: Int = albums.size)
 
 class ArtistListViewModel(
     private val db: AppDatabase,
@@ -49,12 +52,22 @@ class ArtistListViewModel(
 
     val isOnline: StateFlow<Boolean> get() = connectivityMonitor.isOnline
 
+    /** null = automatic (on when offline); true/false = the user's choice until connectivity changes. */
+    private val onPhoneOverride = MutableStateFlow<Boolean?>(null)
+    val onPhoneOnly: StateFlow<Boolean> = combine(onPhoneOverride, connectivityMonitor.isOnline) { o, online -> o ?: !online }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), !connectivityMonitor.isOnline.value)
+
+    fun setOnPhoneOnly(value: Boolean?) { onPhoneOverride.value = value }
+
     private var apiClient: SubsonicApiClient? = null
 
     // Tracks artist IDs for which a getArtistInfo2 fetch is already in-flight this session.
     private val _fetchingIds = MutableStateFlow<Set<String>>(emptySet())
 
     init {
+        viewModelScope.launch {
+            connectivityMonitor.isOnline.drop(1).collect { onPhoneOverride.value = null }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val config = configStore.serverConfig.first()
             if (config.isConfigured) apiClient = SubsonicApiClient(config)
@@ -85,15 +98,20 @@ class ArtistListViewModel(
         db.albumDao().observeAll()
             .map { list -> list.map { it.copy(downloadProgress = 0) } }
             .distinctUntilChanged(),
-    ) { artistList, albumList ->
+        onPhoneOnly,
+    ) { artistList, albumList, onPhone ->
         val byArtist = albumList.groupBy { it.artistId }
-        artistList.map { artist ->
-            ArtistShelf(
+        artistList.mapNotNull { artist ->
+            val all = byArtist[artist.id] ?: emptyList()
+            val shown = if (onPhone) all.filter { it.downloadState == DownloadState.COMPLETE } else all
+            if (onPhone && shown.isEmpty()) null   // nothing of this artist on the phone
+            else ArtistShelf(
                 artist = artist,
-                albums = (byArtist[artist.id] ?: emptyList()).sortedWith(
+                albums = shown.sortedWith(
                     compareBy<AlbumEntity> { it.year?.takeIf { y -> y > 0 } ?: Int.MAX_VALUE }
                         .thenBy { it.title.lowercase() },
                 ),
+                totalCount = all.size,
             )
         }
     }.stateIn(

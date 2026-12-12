@@ -42,6 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recordcollection.app.data.db.entity.AlbumEntity
+import com.recordcollection.app.data.db.entity.DownloadState
+import com.recordcollection.app.ui.common.DownloadedMark
+import com.recordcollection.app.ui.common.OfflineStrip
+import androidx.compose.ui.draw.alpha
 import com.recordcollection.app.ui.albums.SectionRail
 import com.recordcollection.app.ui.common.AlbumCoverArt
 import com.recordcollection.app.ui.common.DarkBackground
@@ -57,6 +61,7 @@ fun ArtistListScreen(
 ) {
     val shelves by viewModel.shelves.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val onPhoneOnly by viewModel.onPhoneOnly.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -85,13 +90,24 @@ fun ArtistListScreen(
             )
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+          if (!isOnline) {
+              OfflineStrip(
+                  message = if (onPhoneOnly) "Offline. ${shelves.size} ${if (shelves.size == 1) "artist" else "artists"} with records on this phone."
+                  else "Offline. Records without a tick need a connection.",
+                  actionLabel = if (onPhoneOnly) "Show all" else "On this phone",
+                  onAction = { viewModel.setOnPhoneOnly(!onPhoneOnly) },
+              )
+          }
+          Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (shelves.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "No artists found",
+                        text = if (onPhoneOnly) "No records on this phone yet.\nDownload a record while you are online and it will be here without a signal."
+                        else "No artists found",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color.White.copy(alpha = 0.6f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
             } else {
@@ -104,6 +120,7 @@ fun ArtistListScreen(
                         ArtistShelfRow(
                             shelf = shelf,
                             isOnline = isOnline,
+                            onPhoneOnly = onPhoneOnly,
                             coverUrl = { id -> viewModel.getCoverArtUrl(id, 300) },
                             onArtistClick = { onArtistClick(shelf.artist.id) },
                             onAlbumClick = onAlbumClick,
@@ -121,6 +138,7 @@ fun ArtistListScreen(
                     modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp),
                 )
             }
+          }
         }
     }
 }
@@ -130,6 +148,7 @@ fun ArtistListScreen(
 private fun ArtistShelfRow(
     shelf: ArtistShelf,
     isOnline: Boolean,
+    onPhoneOnly: Boolean,
     coverUrl: (coverArtId: String) -> String?,
     onArtistClick: () -> Unit,
     onAlbumClick: (albumId: String, albumTitle: String) -> Unit,
@@ -154,7 +173,7 @@ private fun ArtistShelfRow(
                 modifier = Modifier.weight(1f).padding(end = 12.dp),
             )
             Text(
-                text = shelfMeta(shelf),
+                text = shelfMeta(shelf, onPhoneOnly),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 color = AppColor.TextSecondary,
@@ -189,16 +208,21 @@ private fun ShelfSleeve(
             .width(84.dp)
             .clickable { onAlbumClick(album.id, album.title) },
     ) {
-        AlbumCoverArt(
-            coverArtUrl = album.coverArtId?.let(coverUrl),
-            coverArtId = album.coverArtId,
-            contentDescription = album.title,
-            modifier = Modifier
-                .size(84.dp)
-                .clip(shape)
-                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)), shape),
-            isOnline = isOnline,
-        )
+        val onPhone = album.downloadState == DownloadState.COMPLETE
+        Box {
+            AlbumCoverArt(
+                coverArtUrl = album.coverArtId?.let(coverUrl),
+                coverArtId = album.coverArtId,
+                contentDescription = album.title,
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(shape)
+                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)), shape)
+                    .alpha(if (!isOnline && !onPhone) 0.4f else 1f),
+                isOnline = isOnline,
+            )
+            if (onPhone) DownloadedMark(Modifier.align(Alignment.BottomEnd).padding(4.dp), size = 16.dp)
+        }
         Text(
             text = album.year?.takeIf { it > 0 }?.toString() ?: "—",
             fontFamily = FontFamily.Monospace,
@@ -210,9 +234,10 @@ private fun ShelfSleeve(
 }
 
 /** "1974–1992 · 9 records", or just the count when the years are unknown. */
-private fun shelfMeta(shelf: ArtistShelf): String {
+private fun shelfMeta(shelf: ArtistShelf, onPhoneOnly: Boolean): String {
     val n = if (shelf.albums.isNotEmpty()) shelf.albums.size else shelf.artist.albumCount
-    val count = "$n ${if (n == 1) "record" else "records"}"
+    val count = if (onPhoneOnly) "${shelf.albums.size} of ${shelf.totalCount} on phone"
+    else "$n ${if (n == 1) "record" else "records"}"
     val years = shelf.albums.mapNotNull { it.year?.takeIf { y -> y > 0 } }
     val span = when {
         years.isEmpty() -> null

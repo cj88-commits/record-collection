@@ -16,6 +16,7 @@ import com.recordcollection.app.data.repository.SyncErrorType
 import com.recordcollection.app.data.repository.SyncRepository
 import com.recordcollection.app.data.repository.SyncState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -52,6 +54,10 @@ data class BrowseFilters(
 
 data class AlbumGridUiState(
     val gridItems: List<AlbumGridItem> = emptyList(),
+    /** Showing only records stored on the phone (automatic when offline, or chosen with the chip). */
+    val onPhoneOnly: Boolean = false,
+    /** How many records in the whole library are stored on the phone. */
+    val onPhoneCount: Int = 0,
     /** Distinct genres and decades in the whole library, for the filter menus. */
     val genres: List<String> = emptyList(),
     val decades: List<Int> = emptyList(),
@@ -73,6 +79,13 @@ class AlbumGridViewModel(
 
     private val _sortOrder = MutableStateFlow(AlbumSortOrder.A_Z)
     val sortOrder: StateFlow<AlbumSortOrder> = _sortOrder
+
+    /** null = automatic (on when offline); true/false = the user's choice until connectivity changes. */
+    private val _onPhoneOverride = MutableStateFlow<Boolean?>(null)
+    private val onPhoneOnly: Flow<Boolean> =
+        combine(_onPhoneOverride, connectivityMonitor.isOnline) { override, online -> override ?: !online }
+
+    fun setOnPhoneOnly(value: Boolean?) { _onPhoneOverride.value = value }
 
     private val _filters = MutableStateFlow(BrowseFilters())
     val filters: StateFlow<BrowseFilters> = _filters
@@ -112,12 +125,13 @@ class AlbumGridViewModel(
             .map { albums -> albums.map { it.copy(downloadProgress = 0) } }
             .distinctUntilChanged(),
         db.recentlyPlayedDao().observeRecent().distinctUntilChanged(),
-        combine(_sortOrder, _filters) { sort, filters -> sort to filters },
+        combine(_sortOrder, _filters, onPhoneOnly) { sort, filters, onPhone -> Triple(sort, filters, onPhone) },
         syncRepository.syncState,
         connectivityMonitor.isOnline,
     ) { albums, recentlyPlayed, view, syncState, isOnline ->
-        val (sortOrder, filters) = view
-        val narrowed = applyFilters(albums, filters)
+        val (sortOrder, filters, onPhone) = view
+        val onPhoneAlbums = albums.filter { it.downloadState == DownloadState.COMPLETE }
+        val narrowed = applyFilters(if (onPhone) onPhoneAlbums else albums, filters)
         AlbumGridUiState(
             gridItems = try {
                 buildGridItems(narrowed, recentlyPlayed, sortOrder)
@@ -125,8 +139,10 @@ class AlbumGridViewModel(
                 Timber.tag("[UI]").e(e, "buildGridItems crashed for sort=%s", sortOrder)
                 emptyList()
             },
-            genres = albums.mapNotNull { it.genre?.trim()?.takeIf(String::isNotEmpty) }.distinct().sortedBy { it.lowercase() },
-            decades = albums.mapNotNull { it.year?.let { y -> (y / 10) * 10 } }.distinct().sorted(),
+            onPhoneOnly = onPhone,
+            onPhoneCount = onPhoneAlbums.size,
+            genres = (if (onPhone) onPhoneAlbums else albums).mapNotNull { it.genre?.trim()?.takeIf(String::isNotEmpty) }.distinct().sortedBy { it.lowercase() },
+            decades = (if (onPhone) onPhoneAlbums else albums).mapNotNull { it.year?.let { y -> (y / 10) * 10 } }.distinct().sorted(),
             syncState = syncState,
             isOnline = isOnline,
         )
@@ -145,6 +161,10 @@ class AlbumGridViewModel(
     val isApiClientReady: StateFlow<Boolean> = _isApiClientReady.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            // A change of connectivity hands control back to the automatic behaviour.
+            connectivityMonitor.isOnline.drop(1).collect { _onPhoneOverride.value = null }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val config = configStore.serverConfig.first()
             if (config.isConfigured) {

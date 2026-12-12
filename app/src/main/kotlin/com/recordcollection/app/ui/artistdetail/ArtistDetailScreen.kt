@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recordcollection.app.data.db.entity.AlbumEntity
+import com.recordcollection.app.data.db.entity.DownloadState
 import com.recordcollection.app.ui.albums.BrowseChip
 import com.recordcollection.app.ui.common.AlbumCardItem
 import com.recordcollection.app.ui.common.DarkBackground
@@ -78,9 +79,12 @@ fun ArtistDetailScreen(
     onNavigateUp: () -> Unit,
 ) {
     val artist by viewModel.artist.collectAsStateWithLifecycle()
-    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val allAlbums by viewModel.albums.collectAsStateWithLifecycle()
     val biography by viewModel.biography.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    // Offline, only the records stored on the phone are shown; the rest are summed up at the end.
+    val albums = if (isOnline) allAlbums else allAlbums.filter { it.downloadState == DownloadState.COMPLETE }
+    val hiddenOffline = allAlbums.size - albums.size
 
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -179,6 +183,18 @@ fun ArtistDetailScreen(
                             onClick = onAlbumClick,
                             onOfflineBlocked = {},
                             subtitle = album.year?.takeIf { it > 0 }?.toString() ?: "",
+                        )
+                    }
+                }
+
+                if (hiddenOffline > 0) {
+                    item(key = "offline-note", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            text = "Offline. $hiddenOffline more ${if (hiddenOffline == 1) "record needs" else "records need"} a connection.",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = AppColor.TextSecondary,
+                            modifier = Modifier.padding(vertical = 12.dp),
                         )
                     }
                 }

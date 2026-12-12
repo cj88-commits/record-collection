@@ -167,23 +167,7 @@ fun AlbumCardItem(
             // Previously this lived inside AlbumCoverArt, which has a lower z-order than
             // the gradient Box above and caused the badge to appear behind it.
             if (isDownloaded) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(5.dp)
-                        .size(18.dp)
-                        .background(DownloadBadgeColor, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Downloaded",
-                        tint = Color.White,
-                        modifier = Modifier
-                            .size(11.dp)
-                            .clip(CircleShape),
-                    )
-                }
+                DownloadedMark(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp))
             }
         }
     }

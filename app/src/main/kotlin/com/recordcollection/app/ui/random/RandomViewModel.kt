@@ -24,6 +24,9 @@ data class RandomUiState(
     val reason: String? = null,
     val earlier: List<AlbumEntity> = emptyList(),
     val loaded: Boolean = false,
+    /** Offline: the draw is limited to records stored on the phone. */
+    val offline: Boolean = false,
+    val poolSize: Int = 0,
 )
 
 class RandomViewModel(
@@ -57,7 +60,7 @@ class RandomViewModel(
             val pool = if (isOnline) all else all.filter { it.downloadState == DownloadState.COMPLETE }
             val before = _state.value
             if (pool.isEmpty()) {
-                _state.value = before.copy(current = null, reason = null, loaded = true)
+                _state.value = before.copy(current = null, reason = null, loaded = true, offline = !isOnline, poolSize = 0)
                 return@launch
             }
             val seen = (listOfNotNull(before.current) + before.earlier).map { it.id }.toSet()
@@ -68,6 +71,8 @@ class RandomViewModel(
                 reason = reasonFor(next),
                 earlier = (listOfNotNull(before.current) + before.earlier).filter { it.id != next.id }.take(MAX_EARLIER),
                 loaded = true,
+                offline = !isOnline,
+                poolSize = pool.size,
             )
         }
     }
@@ -81,6 +86,8 @@ class RandomViewModel(
                 reason = reasonFor(album),
                 earlier = (listOfNotNull(before.current) + before.earlier).filter { it.id != album.id }.take(MAX_EARLIER),
                 loaded = true,
+                offline = before.offline,
+                poolSize = before.poolSize,
             )
         }
     }

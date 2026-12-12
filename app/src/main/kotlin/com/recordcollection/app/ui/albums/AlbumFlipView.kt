@@ -42,6 +42,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.recordcollection.app.data.db.entity.AlbumEntity
+import com.recordcollection.app.data.db.entity.DownloadState
+import com.recordcollection.app.ui.common.DownloadedMark
+import androidx.compose.ui.draw.alpha
 import com.recordcollection.app.ui.common.AlbumCoverArt
 import com.recordcollection.app.ui.theme.AppColor
 import kotlinx.coroutines.launch
@@ -115,13 +118,17 @@ fun AlbumFlipView(
                         .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), shape)
                         .clickable { onAlbumClick(album.id, album.title) },
                 ) {
+                    val onPhone = album.downloadState == DownloadState.COMPLETE
                     AlbumCoverArt(
                         coverArtUrl = album.coverArtId?.let(coverUrl),
                         coverArtId = album.coverArtId,
                         contentDescription = album.title,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().alpha(if (!isOnline && !onPhone) 0.4f else 1f),
                         isOnline = isOnline,
                     )
+                    if (onPhone) {
+                        DownloadedMark(Modifier.align(Alignment.BottomEnd).padding(10.dp), size = 22.dp)
+                    }
                 }
             }
 
