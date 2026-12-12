@@ -91,7 +91,7 @@ class AlbumGridViewModel(
 ) : ViewModel() {
 
     private val _sortOrder = MutableStateFlow(
-        runCatching { AlbumSortOrder.valueOf(prefs.getString(KEY_SORT, null) ?: "") }.getOrDefault(AlbumSortOrder.ARTIST),
+        runCatching { AlbumSortOrder.valueOf(prefs.getString(KEY_SORT, null) ?: "") }.getOrDefault(AlbumSortOrder.TITLE),
     )
     val sortOrder: StateFlow<AlbumSortOrder> = _sortOrder
 
