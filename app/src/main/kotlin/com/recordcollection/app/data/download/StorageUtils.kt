@@ -9,6 +9,7 @@ object StorageUtils {
     /** Estimates total bytes needed for the given songs at their stored bit rate (320 kbps fallback). */
     fun estimatedAlbumBytes(songs: List<SongEntity>): Long =
         songs.sumOf { song ->
+            song.sizeBytes?.let { return@sumOf it }
             val kbps = if ((song.bitRate ?: 0) > 0) song.bitRate!!.toLong() else 320L
             song.duration.toLong() * kbps * 1000L / 8L
         }

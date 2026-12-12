@@ -15,6 +15,9 @@ import com.recordcollection.app.data.network.ConnectivityMonitor
 import com.recordcollection.app.data.repository.SyncErrorType
 import com.recordcollection.app.data.repository.SyncRepository
 import com.recordcollection.app.data.repository.SyncState
+import com.recordcollection.app.ui.common.sectionOf
+import com.recordcollection.app.ui.common.sectionRank
+import com.recordcollection.app.ui.common.sortKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,9 +51,19 @@ data class BrowseFilters(
     val genre: String? = null,
     val decade: Int? = null,
     val query: String = "",
+    val kind: ReleaseKind = ReleaseKind.ALL,
 ) {
-    val isActive: Boolean get() = genre != null || decade != null || query.isNotBlank()
+    val isActive: Boolean get() = genre != null || decade != null || query.isNotBlank() || kind != ReleaseKind.ALL
 }
+
+/**
+ * A single or EP rather than a full record: three tracks or fewer, under 15 minutes,
+ * or a title tagged like "[Single]", "(EP)" or "[Digital 45]".
+ */
+fun AlbumEntity.isShortRelease(): Boolean =
+    songCount in 1..3 || (duration in 1..899) || SHORT_TAG.containsMatchIn(title)
+
+private val SHORT_TAG = Regex("""[\[(]\s*(single|ep|digital 45|maxi[- ]single|7"|12")\s*[\])]""", RegexOption.IGNORE_CASE)
 
 data class AlbumGridUiState(
     val gridItems: List<AlbumGridItem> = emptyList(),
@@ -77,7 +90,9 @@ class AlbumGridViewModel(
     private val prefs: android.content.SharedPreferences,
 ) : ViewModel() {
 
-    private val _sortOrder = MutableStateFlow(AlbumSortOrder.A_Z)
+    private val _sortOrder = MutableStateFlow(
+        runCatching { AlbumSortOrder.valueOf(prefs.getString(KEY_SORT, null) ?: "") }.getOrDefault(AlbumSortOrder.ARTIST),
+    )
     val sortOrder: StateFlow<AlbumSortOrder> = _sortOrder
 
     /** null = automatic (on when offline); true/false = the user's choice until connectivity changes. */
@@ -87,7 +102,9 @@ class AlbumGridViewModel(
 
     fun setOnPhoneOnly(value: Boolean?) { _onPhoneOverride.value = value }
 
-    private val _filters = MutableStateFlow(BrowseFilters())
+    private val _filters = MutableStateFlow(
+        BrowseFilters(kind = runCatching { ReleaseKind.valueOf(prefs.getString(KEY_KIND, null) ?: "") }.getOrDefault(ReleaseKind.ALL)),
+    )
     val filters: StateFlow<BrowseFilters> = _filters
 
     /** Covers across: 2 (large), 3 (default) or 4 (dense). Remembered between visits. */
@@ -115,7 +132,14 @@ class AlbumGridViewModel(
     fun setGenre(genre: String?) { _filters.value = _filters.value.copy(genre = genre) }
     fun setDecade(decade: Int?) { _filters.value = _filters.value.copy(decade = decade) }
     fun setQuery(query: String) { _filters.value = _filters.value.copy(query = query) }
-    fun clearFilters() { _filters.value = BrowseFilters() }
+    fun setKind(kind: ReleaseKind) {
+        _filters.value = _filters.value.copy(kind = kind)
+        prefs.edit().putString(KEY_KIND, kind.name).apply()
+    }
+    fun clearFilters() {
+        _filters.value = BrowseFilters()
+        prefs.edit().putString(KEY_KIND, ReleaseKind.ALL.name).apply()
+    }
 
     val uiState: StateFlow<AlbumGridUiState> = combine(
         // Strip downloadProgress before diffing: progress ticks on every chunk written, which
@@ -191,6 +215,7 @@ class AlbumGridViewModel(
 
     fun setSortOrder(order: AlbumSortOrder) {
         _sortOrder.value = order
+        prefs.edit().putString(KEY_SORT, order.name).apply()
     }
 
     // ─── Scroll position (firstVisibleItemIndex, firstVisibleItemScrollOffset) ─
@@ -211,11 +236,22 @@ class AlbumGridViewModel(
         if (!f.isActive) return albums
         val q = f.query.trim().lowercase()
         return albums.filter { a ->
-            (f.genre == null || a.genre?.trim().equals(f.genre, ignoreCase = true)) &&
+            (f.kind == ReleaseKind.ALL || (a.isShortRelease() == (f.kind == ReleaseKind.SHORT))) &&
+                (f.genre == null || a.genre?.trim().equals(f.genre, ignoreCase = true)) &&
                 (f.decade == null || (a.year != null && (a.year / 10) * 10 == f.decade)) &&
                 (q.isEmpty() || a.title.lowercase().contains(q) || a.artistName.lowercase().contains(q))
         }
     }
+
+    private fun withSections(sorted: List<AlbumEntity>, section: (AlbumEntity) -> String): List<AlbumGridItem> =
+        buildList {
+            var last = ""
+            for (album in sorted) {
+                val label = section(album)
+                if (label != last) { add(AlbumGridItem.SectionHeader(label)); last = label }
+                add(AlbumGridItem.Album(album))
+            }
+        }
 
     private fun buildGridItems(
         albums: List<AlbumEntity>,
@@ -223,34 +259,23 @@ class AlbumGridViewModel(
         order: AlbumSortOrder,
     ): List<AlbumGridItem> = when (order) {
 
-        AlbumSortOrder.A_Z -> {
-            buildList {
-                var lastLetter = ""
-                // Sort by (sectionLetter, title) rather than title alone.
-                // Sorting purely by title.lowercase() can place Unicode titles such as
-                // "½ …" (code point 189) after 'z' (122) even though they map to "#",
-                // producing a second non-contiguous "#" group and a duplicate header key
-                // that crashes LazyGrid with IllegalArgumentException.
-                // "#" < "A" … "Z" in Unicode so all non-letter albums naturally sort first.
-                val sorted = albums.sortedWith(
-                    compareBy(
-                        { album ->
-                            album.title.trim().firstOrNull()?.uppercaseChar()
-                                ?.takeIf { it.isLetter() }?.toString() ?: "#"
-                        },
-                        { it.title.lowercase() },
-                    )
-                )
-                for (album in sorted) {
-                    val letter = album.title.trim().firstOrNull()?.uppercaseChar()
-                        ?.takeIf { it.isLetter() }?.toString() ?: "#"
-                    if (letter != lastLetter) {
-                        add(AlbumGridItem.SectionHeader(letter))
-                        lastLetter = letter
-                    }
-                    add(AlbumGridItem.Album(album))
-                }
-            }
+        AlbumSortOrder.ARTIST -> {
+            // Filed like a shelf: by artist, then oldest to newest. Sections are decided by the sort
+            // key, so "The Beatles" is under B and a bare "…" or "(" never makes a section of its own.
+            val sorted = albums.sortedWith(
+                compareBy<AlbumEntity> { sectionRank(sectionOf(it.artistName)) }
+                    .thenBy { sortKey(it.artistName) }
+                    .thenBy { it.year?.takeIf { y -> y > 0 } ?: Int.MAX_VALUE }
+                    .thenBy { sortKey(it.title) },
+            )
+            withSections(sorted) { sectionOf(it.artistName) }
+        }
+
+        AlbumSortOrder.TITLE -> {
+            val sorted = albums.sortedWith(
+                compareBy<AlbumEntity> { sectionRank(sectionOf(it.title)) }.thenBy { sortKey(it.title) },
+            )
+            withSections(sorted) { sectionOf(it.title) }
         }
 
         AlbumSortOrder.BY_YEAR -> {
@@ -280,12 +305,7 @@ class AlbumGridViewModel(
 
         AlbumSortOrder.STARRED ->
             albums.filter { it.starred }
-                .sortedBy { it.title.lowercase() }
-                .map { AlbumGridItem.Album(it) }
-
-        AlbumSortOrder.DOWNLOADED ->
-            albums.filter { it.downloadState == DownloadState.COMPLETE }
-                .sortedBy { it.title.lowercase() }
+                .sortedBy { sortKey(it.title) }
                 .map { AlbumGridItem.Album(it) }
     }
 }
@@ -306,6 +326,8 @@ class AlbumGridViewModelFactory(private val context: Context) : ViewModelProvide
 
 private const val KEY_COLUMNS = "album_grid_columns"
 private const val KEY_MODE = "album_browse_mode"
+private const val KEY_SORT = "album_sort_order"
+private const val KEY_KIND = "album_release_kind"
 
 /** How the Albums tab shows the crate: a grid for scanning, or one big sleeve at a time. */
 enum class BrowseMode { GRID, FLIP }

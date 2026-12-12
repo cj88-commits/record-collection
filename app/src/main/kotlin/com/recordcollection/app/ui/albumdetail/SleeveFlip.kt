@@ -25,6 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,8 +103,11 @@ fun BackOfSleeve(
 
     // Exact size when every track is on the phone; otherwise an estimate from bitrate x time.
     val local = songs.mapNotNull { s -> s.localFilePath?.let(::File)?.takeIf { it.exists() }?.length() }
+    val serverSizes = songs.mapNotNull { it.sizeBytes }
     val sizeText = if (songs.isNotEmpty() && local.size == songs.size) {
         formatBytes(local.sum())
+    } else if (songs.isNotEmpty() && serverSizes.size == songs.size) {
+        formatBytes(serverSizes.sum())
     } else {
         val est = songs.sumOf { (it.bitRate ?: 0).toLong() * 1000L * it.duration / 8L }
         if (est > 0) "≈ ${formatBytes(est)}" else "—"
@@ -114,8 +119,19 @@ fun BackOfSleeve(
         else -> "Streamed from server"
     }
 
+    // Bit depth and sample rate, from the server where it reports them, else the first file on the phone.
+    val depths = songs.mapNotNull { it.bitDepth }.distinct().sorted()
+    var rates0 = songs.mapNotNull { it.samplingRate }.distinct().sorted()
+    val firstLocal = songs.firstNotNullOfOrNull { s -> s.localFilePath?.takeIf { File(it).exists() } }
+    val probedRate by androidx.compose.runtime.produceState<Int?>(null, firstLocal, rates0.isEmpty()) {
+        value = if (rates0.isEmpty() && firstLocal != null) withContext(Dispatchers.IO) { probeSampleRate(firstLocal) } else null
+    }
+    if (rates0.isEmpty() && probedRate != null) rates0 = listOf(probedRate!!)
+    val resolution = resolutionText(depths, rates0)
+
     val facts = buildList {
         add("Format" to (formats.joinToString(" / ").ifEmpty { "—" }))
+        if (resolution != null) add("Resolution" to resolution)
         if (formats.isNotEmpty()) add("Quality" to if (lossless) "Lossless" else "Lossy")
         if (rates.isNotEmpty()) {
             add("Avg bitrate" to "${rates.average().toInt()} kbps")
@@ -151,6 +167,35 @@ fun BackOfSleeve(
         }
     }
 }
+
+private fun khz(hz: Int): String = "%.1f".format(hz / 1000.0).removeSuffix(".0")
+
+private fun resolutionText(depths: List<Int>, rates: List<Int>): String? {
+    val d = when {
+        depths.isEmpty() -> null
+        depths.size == 1 -> "${depths[0]}-bit"
+        else -> "${depths.first()}–${depths.last()}-bit"
+    }
+    val r = when {
+        rates.isEmpty() -> null
+        rates.size == 1 -> "${khz(rates[0])} kHz"
+        else -> "${khz(rates.first())}–${khz(rates.last())} kHz"
+    }
+    return listOfNotNull(d, r).joinToString(" / ").ifEmpty { null }
+}
+
+private fun probeSampleRate(path: String): Int? = runCatching {
+    val ex = android.media.MediaExtractor()
+    try {
+        ex.setDataSource(path)
+        (0 until ex.trackCount).firstNotNullOfOrNull { i ->
+            val f = ex.getTrackFormat(i)
+            if (f.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true &&
+                f.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            ) f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE) else null
+        }
+    } finally { ex.release() }
+}.getOrNull()
 
 private fun formatBytes(bytes: Long): String = when {
     bytes >= 1_000_000_000L -> "%.2f GB".format(bytes / 1e9)

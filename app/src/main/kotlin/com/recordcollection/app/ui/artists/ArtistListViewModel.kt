@@ -12,6 +12,9 @@ import com.recordcollection.app.data.db.entity.AlbumEntity
 import com.recordcollection.app.data.db.entity.DownloadState
 import com.recordcollection.app.data.db.entity.ArtistEntity
 import com.recordcollection.app.data.network.ConnectivityMonitor
+import com.recordcollection.app.ui.common.sectionOf
+import com.recordcollection.app.ui.common.sectionRank
+import com.recordcollection.app.ui.common.sortKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -24,21 +27,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Returns the sort key for an artist name, stripping a leading "The " article. */
-fun artistSortKey(name: String): String {
-    val trimmed = name.trim()
-    return if (trimmed.startsWith("The ", ignoreCase = true) && trimmed.length > 4) {
-        trimmed.substring(4)
-    } else {
-        trimmed
-    }
-}
+/** Returns the sort key for an artist name (see [sortKey]). */
+fun artistSortKey(name: String): String = sortKey(name)
 
-/** Returns the index letter (A–Z, or # for non-alpha) for fast-scroll. */
-fun artistIndexLetter(name: String): String {
-    val first = artistSortKey(name).firstOrNull()?.uppercaseChar() ?: '#'
-    return if (first.isLetter()) first.toString() else "#"
-}
+/** Returns the index mark for fast-scroll: A–Z, "#" for digits, "…" for other scripts. */
+fun artistIndexLetter(name: String): String = sectionOf(name)
 
 /** An artist and their records, oldest first: one shelf on the Artists tab. */
 /** [albums] is what is shown; [totalCount] is every record by the artist in the library. */
@@ -81,7 +74,9 @@ class ArtistListViewModel(
      */
     val artists: StateFlow<List<ArtistEntity>> = db.artistDao().observeAll()
         .map { allArtists ->
-            val sorted = allArtists.sortedBy { artistSortKey(it.name).lowercase() }
+            val sorted = allArtists.sortedWith(
+                compareBy<ArtistEntity> { sectionRank(sectionOf(it.name)) }.thenBy { sortKey(it.name) },
+            )
             val unfetched = sorted.filter { it.artistImageUrl == null }
             if (unfetched.isNotEmpty()) fetchMissingImages(unfetched)
             sorted

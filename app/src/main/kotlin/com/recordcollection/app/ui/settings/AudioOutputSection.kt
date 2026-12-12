@@ -56,6 +56,8 @@ fun AudioOutputSection(
     fixedVolume: Boolean,
     onExclusiveChange: (Boolean) -> Unit,
     onFixedVolumeChange: (Boolean) -> Unit,
+    androidBitPerfect: Boolean,
+    onAndroidBitPerfectChange: (Boolean) -> Unit,
     onOpenDiagnostics: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -63,6 +65,14 @@ fun AudioOutputSection(
     val dac = info.usbDac
     val access by produceState(initialValue = UsbDacProbe.dacAccess(context), dac) {
         while (true) { value = UsbDacProbe.dacAccess(context); delay(1500) }
+    }
+    // What the DAC itself says it can take (from its USB descriptors), once access is granted.
+    val caps by produceState<com.recordcollection.app.usb.DacCaps?>(initialValue = null, dac, access) {
+        value = if (access == UsbDacProbe.DacAccess.GRANTED)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.recordcollection.app.usb.UsbAudioOutput.capabilities(context)
+            }
+        else null
     }
     var confirmFixed by remember { mutableStateOf(false) }
 
@@ -91,8 +101,12 @@ fun AudioOutputSection(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (dac != null) capabilities(dac.sampleRates, dac.encodings)
-                        else "Plug one in to play without Android's mixer.",
+                        text = when {
+                            dac == null -> "Plug one in to play without Android's mixer."
+                            caps != null -> dacLine(caps!!)
+                            access == UsbDacProbe.DacAccess.NEEDS_ACCESS -> "Allow access to read what this DAC supports."
+                            else -> "Reading what this DAC supports…"
+                        },
                         fontSize = 12.sp, color = AppColor.TextSecondary, lineHeight = 17.sp,
                     )
                 }
@@ -113,8 +127,8 @@ fun AudioOutputSection(
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text("Exclusive USB mode", fontSize = 14.sp, color = Color.White)
                     Text(
-                        "Send audio straight to the DAC, bypassing Android's mixer. " +
-                            "Supports 44.1, 48 and 96 kHz up to 24-bit.",
+                        "Send audio straight to the DAC, bypassing Android's mixer, so the file reaches it " +
+                            "unchanged. Works with USB Audio Class 1 DACs; others play through Android.",
                         fontSize = 12.sp, color = AppColor.TextSecondary, lineHeight = 17.sp,
                     )
                 }
@@ -130,6 +144,30 @@ fun AudioOutputSection(
                         uncheckedBorderColor = AppColor.TextTertiary,
                     ),
                 )
+            }
+
+            // ── Android's own bit-perfect route (Android 14+) ─────────────────
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                Divider()
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text("Bit-perfect via Android (experimental)", fontSize = 14.sp, color = Color.White)
+                        Text(
+                            "For DACs exclusive mode can't drive, such as USB Audio Class 2. Asks Android to pass audio " +
+                                "to the DAC without mixing or resampling. It only applies when Android and the DAC agree on the format.",
+                            fontSize = 12.sp, color = AppColor.TextSecondary, lineHeight = 17.sp,
+                        )
+                    }
+                    Switch(
+                        checked = androidBitPerfect,
+                        onCheckedChange = onAndroidBitPerfectChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.Black, checkedTrackColor = Color.White,
+                            uncheckedThumbColor = AppColor.TextSecondary, uncheckedTrackColor = AppColor.Surface,
+                            uncheckedBorderColor = AppColor.TextTertiary,
+                        ),
+                    )
+                }
             }
 
             // ── Volume ──────────────────────────────────────────────────────
@@ -201,11 +239,13 @@ fun AudioOutputSection(
     }
 }
 
-private fun capabilities(rates: List<Int>, encodings: List<String>): String {
-    val r = rates.joinToString(" · ") { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) }
-    val bits = encodings.mapNotNull { Regex("(\\d+)-bit").find(it)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull()
-    val depth = bits?.let { "up to ${minOf(it, 24)}-bit" }
-    return listOfNotNull(if (r.isNotEmpty()) "$r kHz" else null, depth, "stereo").joinToString(" · ")
+/** "UAC1 · 44.1 · 48 · 96 kHz · 16 · 24-bit · stereo", from what the DAC reports. */
+private fun dacLine(caps: com.recordcollection.app.usb.DacCaps): String {
+    if (caps.uacVersion == 2) return "USB Audio Class 2. Exclusive mode can't drive this DAC yet; it plays through Android."
+    if (!caps.usable) return "USB Audio Class 1, but no stereo 16- or 24-bit mode. It plays through Android."
+    val rates = caps.allRates.sorted().joinToString(" · ") { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) }
+    val depths = listOfNotNull(16.takeIf { caps.rates16.isNotEmpty() }, 24.takeIf { caps.rates24.isNotEmpty() }).joinToString(" · ")
+    return "UAC1 · $rates kHz · $depths-bit · stereo"
 }
 
 @Composable

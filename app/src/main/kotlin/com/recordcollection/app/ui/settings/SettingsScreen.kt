@@ -145,25 +145,17 @@ fun SettingsScreen(
                 .imePadding(),
         ) {
             // ═══════════════════════════════════════════════════
-            // SERVER
+            // AUDIO OUTPUT
             // ═══════════════════════════════════════════════════
-            SectionHeader("SERVER")
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onNavigateToServerConfig)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Server Configuration", style = MaterialTheme.typography.bodyMedium)
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                )
-            }
+            AudioOutputSection(
+                exclusiveEnabled = state.exclusiveUsbEnabled,
+                fixedVolume = state.fixedVolume,
+                onExclusiveChange = viewModel::setExclusiveUsbEnabled,
+                onFixedVolumeChange = viewModel::setFixedVolume,
+                androidBitPerfect = state.androidBitPerfect,
+                onAndroidBitPerfectChange = viewModel::setAndroidBitPerfect,
+                onOpenDiagnostics = onOpenDiagnostics,
+            )
 
             // ═══════════════════════════════════════════════════
             // STREAMING
@@ -213,22 +205,11 @@ fun SettingsScreen(
                     checked = state.wifiOnlyDownload,
                     onCheckedChange = viewModel::setWifiOnlyDownload,
                 )
-                QualityDropdown(
-                    label = "Download Format",
-                    selected = state.downloadFormat,
-                    options = DownloadFormat.entries,
-                    labelOf = { it.label },
-                    onSelect = viewModel::setDownloadFormat,
+                Text(
+                    text = "Records are always downloaded as the original file, exactly as on your server.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.5f),
                 )
-                if (state.downloadBitRateEnabled) {
-                    QualityDropdown(
-                        label = "Download Bitrate",
-                        selected = state.downloadBitRate,
-                        options = DownloadBitRate.entries,
-                        labelOf = { it.label },
-                        onSelect = viewModel::setDownloadBitRate,
-                    )
-                }
                 OutlinedButton(
                     onClick = onOpenDownloads,
                     modifier = Modifier.fillMaxWidth(),
@@ -245,16 +226,26 @@ fun SettingsScreen(
             }
 
             // ═══════════════════════════════════════════════════
-            // AUDIO OUTPUT
+            // SERVER
             // ═══════════════════════════════════════════════════
             SectionDivider()
-            AudioOutputSection(
-                exclusiveEnabled = state.exclusiveUsbEnabled,
-                fixedVolume = state.fixedVolume,
-                onExclusiveChange = viewModel::setExclusiveUsbEnabled,
-                onFixedVolumeChange = viewModel::setFixedVolume,
-                onOpenDiagnostics = onOpenDiagnostics,
-            )
+            SectionHeader("SERVER")
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onNavigateToServerConfig)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Server Configuration", style = MaterialTheme.typography.bodyMedium)
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                )
+            }
 
             // ═══════════════════════════════════════════════════
             // SCROBBLING
@@ -285,18 +276,6 @@ fun SettingsScreen(
                     text = "Current size: ${state.currentCacheSizeMb} MB",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                )
-                QualityDropdown(
-                    label = "Cache size limit",
-                    selected = state.imageCacheSizeLimit,
-                    options = ImageCacheSizeLimit.entries,
-                    labelOf = { it.label },
-                    onSelect = viewModel::setImageCacheSizeLimit,
-                )
-                Text(
-                    text = "Limit takes effect on next app launch",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                 )
                 OutlinedButton(
                     onClick = viewModel::showClearCacheDialog,

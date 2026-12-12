@@ -18,4 +18,8 @@ data class SongEntity(
     val starred: Boolean,
     val localFilePath: String?,
     val lastUpdated: Long,
+    /** From the server where it reports them (OpenSubsonic); null when unknown. */
+    val bitDepth: Int? = null,
+    val samplingRate: Int? = null,
+    val sizeBytes: Long? = null,
 )

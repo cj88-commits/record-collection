@@ -63,12 +63,14 @@ class RandomViewModel(
                 _state.value = before.copy(current = null, reason = null, loaded = true, offline = !isOnline, poolSize = 0)
                 return@launch
             }
-            val seen = (listOfNotNull(before.current) + before.earlier).map { it.id }.toSet()
+            // Never the record just played or playing, the one on screen, or anything in the strip.
+            val justPlayed = db.recentlyPlayedDao().observeRecent().first().firstOrNull()?.albumId
+            val seen = (listOfNotNull(before.current) + before.earlier).map { it.id }.toSet() + listOfNotNull(justPlayed)
             val fresh = pool.filter { it.id !in seen }.ifEmpty { pool.filter { it.id != before.current?.id } }
             val next = (fresh.ifEmpty { pool }).random()
             _state.value = RandomUiState(
                 current = next,
-                reason = reasonFor(next),
+                reason = reasonFor(next, all),
                 earlier = (listOfNotNull(before.current) + before.earlier).filter { it.id != next.id }.take(MAX_EARLIER),
                 loaded = true,
                 offline = !isOnline,
@@ -83,7 +85,7 @@ class RandomViewModel(
             val before = _state.value
             _state.value = RandomUiState(
                 current = album,
-                reason = reasonFor(album),
+                reason = reasonFor(album, db.albumDao().getAll()),
                 earlier = (listOfNotNull(before.current) + before.earlier).filter { it.id != album.id }.take(MAX_EARLIER),
                 loaded = true,
                 offline = before.offline,
@@ -93,18 +95,22 @@ class RandomViewModel(
     }
 
     /**
-     * One honest line. The app keeps timestamps for your last 50 plays, so a record outside that
-     * window is "not played lately" rather than a claim about how long it has been.
+     * One line that states a fact the app knows about the record that was drawn. The reason is picked
+     * after the draw, from what is true of that record, so it never steers which record comes up.
      */
-    private suspend fun reasonFor(album: AlbumEntity): String {
+    private suspend fun reasonFor(album: AlbumEntity, all: List<AlbumEntity>): String? {
         val lastPlayed = db.recentlyPlayedDao().observeRecent().first()
             .filter { it.albumId == album.id }
             .maxOfOrNull { it.playedAt }
-        return when {
-            lastPlayed != null -> "Last played ${ago(lastPlayed)}"
-            album.starred -> "One of your starred records, not played lately"
-            else -> "Not played lately"
+        val byArtist = all.count { it.artistId == album.artistId }
+        val facts = buildList {
+            lastPlayed?.let { add("Last played ${ago(it)}") }
+            if (album.starred) add("One of your starred records")
+            album.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Filed under $it") }
+            if (byArtist > 1) add("One of $byArtist by ${album.artistName}")
+            if (album.downloadState == DownloadState.COMPLETE) add("Stored on this phone")
         }
+        return facts.randomOrNull()
     }
 
     private fun ago(thenMs: Long): String {
@@ -115,7 +121,8 @@ class RandomViewModel(
             days < 14 -> "$days days ago"
             days < 60 -> "${days / 7} weeks ago"
             days < 365 -> "${days / 30} months ago"
-            else -> "over a year ago"
+            days < 730 -> "over a year ago"
+            else -> "${days / 365} years ago"
         }
     }
 

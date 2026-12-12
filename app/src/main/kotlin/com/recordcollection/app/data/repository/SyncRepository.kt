@@ -205,9 +205,14 @@ class SyncRepository(
                     starred = dto.starred != null,
                     localFilePath = existingPaths[dto.id],
                     lastUpdated = now,
+                    bitDepth = dto.bitDepth?.takeIf { it > 0 },
+                    samplingRate = dto.samplingRate?.takeIf { it > 0 },
+                    sizeBytes = dto.size?.takeIf { it > 0 },
                 )
             }
             db.songDao().upsertAll(songEntities)
+            // One runtime everywhere: the sum of the tracks.
+            songEntities.sumOf { it.duration }.takeIf { it > 0 }?.let { db.albumDao().updateDuration(albumId, it) }
             Timber.tag("[Sync]").d("Cached %d songs for album %s", songEntities.size, albumId)
         }.onFailure { e ->
             Timber.tag("[Sync]").e(e, "Failed to cache songs for album %s", albumId)

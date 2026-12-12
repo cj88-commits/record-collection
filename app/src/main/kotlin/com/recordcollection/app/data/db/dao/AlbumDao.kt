@@ -45,6 +45,9 @@ interface AlbumDao {
     @Query("UPDATE albums SET downloadState = :state, downloadProgress = :progress, downloadedAt = :downloadedAt WHERE id = :albumId")
     suspend fun updateDownloadComplete(albumId: String, state: DownloadState, progress: Int, downloadedAt: Long)
 
+    @Query("UPDATE albums SET duration = :duration WHERE id = :albumId")
+    suspend fun updateDuration(albumId: String, duration: Int)
+
     @Query("UPDATE albums SET starred = :starred WHERE id = :albumId")
     suspend fun updateStarred(albumId: String, starred: Boolean)
 

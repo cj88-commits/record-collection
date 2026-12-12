@@ -2,6 +2,7 @@ package com.recordcollection.app.ui.albumdetail
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
@@ -79,6 +81,11 @@ private fun formatDuration(seconds: Int): String = when {
     else -> "%d:%02d".format(seconds / 60, seconds % 60)
 }
 
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1_000_000_000L -> "%.2f GB".format(bytes / 1e9)
+    else -> "%.0f MB".format(bytes / 1e6)
+}
+
 private fun formatTimeMs(ms: Long): String =
     "%d:%02d".format(ms / 60_000L, (ms % 60_000L) / 1000L)
 
@@ -103,6 +110,8 @@ fun AlbumDetailScreen(
     var showResumeDialog by remember { mutableStateOf(false) }
     var pendingResumeIndex by remember { mutableIntStateOf(0) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showMeteredDialog by remember { mutableStateOf(false) }
+    val isOnWifi by viewModel.isOnWifi.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.snackbarEvent.collect { message ->
@@ -211,6 +220,21 @@ fun AlbumDetailScreen(
         else viewModel.downloadAlbum()
     }
 
+    if (showMeteredDialog) {
+        AlertDialog(
+            onDismissRequest = { showMeteredDialog = false },
+            title = { Text("Large download on mobile data") },
+            text = {
+                Text(
+                    "This record is about ${formatSize(com.recordcollection.app.data.download.StorageUtils.estimatedAlbumBytes(songs))}. " +
+                        "You are not on Wi-Fi. Start anyway?",
+                )
+            },
+            confirmButton = { TextButton(onClick = { showMeteredDialog = false; startDownload() }) { Text("Download") } },
+            dismissButton = { TextButton(onClick = { showMeteredDialog = false }) { Text("Cancel") } },
+        )
+    }
+
     val playbackState by playbackViewModel.state.collectAsStateWithLifecycle()
     val isThisAlbumActive = playbackState.isActive && playbackState.albumId == album?.id
 
@@ -219,7 +243,7 @@ fun AlbumDetailScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(album?.title ?: "Record", color = Color.White) },
+                title = {},
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
                 navigationIcon = {
                     IconButton(onClick = onNavigateUp) {
@@ -263,15 +287,31 @@ fun AlbumDetailScreen(
                             onToggle = { sleeveFlipped = !sleeveFlipped },
                             size = artSize,
                             front = {
-                                AlbumCoverArt(
-                                    coverArtUrl = coverArtUrl,
-                                    coverArtId = album?.coverArtId,
-                                    contentDescription = album?.title ?: "",
-                                    modifier = Modifier
-                                        .size(artSize)
-                                        .clip(RoundedCornerShape(Radius.card)),
-                                    isOnline = isOnline,
-                                )
+                                Box {
+                                    AlbumCoverArt(
+                                        coverArtUrl = coverArtUrl,
+                                        coverArtId = album?.coverArtId,
+                                        contentDescription = album?.title ?: "",
+                                        modifier = Modifier
+                                            .size(artSize)
+                                            .clip(RoundedCornerShape(Radius.card)),
+                                        isOnline = isOnline,
+                                    )
+                                    // Says the cover turns over.
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(8.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.Black.copy(alpha = 0.6f))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Autorenew, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                        Text("Back of sleeve", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                             },
                             back = {
                                 BackOfSleeve(
@@ -378,9 +418,14 @@ fun AlbumDetailScreen(
                     }
 
                     DownloadButton(
+                        sizeLabel = songs.takeIf { it.isNotEmpty() }
+                            ?.let { formatSize(com.recordcollection.app.data.download.StorageUtils.estimatedAlbumBytes(it)) },
                         downloadState = downloadState,
                         downloadProgressFlow = viewModel.downloadProgress,
-                        onDownload = startDownload,
+                        onDownload = {
+                            val bytes = com.recordcollection.app.data.download.StorageUtils.estimatedAlbumBytes(songs)
+                            if (!isOnWifi && bytes > 500L * 1_000_000L) showMeteredDialog = true else startDownload()
+                        },
                         onCancel = viewModel::cancelDownload,
                         onDelete = { showDeleteDialog = true },
                     )
@@ -429,6 +474,7 @@ fun AlbumDetailScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadButton(
+    sizeLabel: String?,
     downloadState: DownloadState,
     downloadProgressFlow: StateFlow<Int>,
     onDownload: () -> Unit,
@@ -459,7 +505,8 @@ private fun DownloadButton(
         color = bgColor,
         contentColor = contentColor,
         modifier = Modifier
-            .size(40.dp)
+            .height(40.dp)
+            .widthIn(min = 40.dp)
             .combinedClickable(
                 onClick = {
                     when (downloadState) {
@@ -477,7 +524,14 @@ private fun DownloadButton(
         Box(contentAlignment = Alignment.Center) {
             when (downloadState) {
                 DownloadState.NONE -> {
-                    Icon(Icons.Filled.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
+                        Text(if (sizeLabel != null) "Download · $sizeLabel" else "Download", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
                 DownloadState.QUEUED -> {
                     CircularProgressIndicator(

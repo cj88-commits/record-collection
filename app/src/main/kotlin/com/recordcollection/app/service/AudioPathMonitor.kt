@@ -70,6 +70,8 @@ data class AudioPathInfo(
     val lastGlitchAtMs: Long = 0L,
     /** Plain-language reason the current track isn't using exclusive mode, if exclusive is requested. */
     val fallbackReason: String? = null,
+    /** Android's own bit-perfect mixer route to the DAC is set up for the current track. */
+    val androidBitPerfect: Boolean = false,
 ) {
     val hasData get() = sourceMime != null || trackSampleRate > 0 || usbDac != null
 }

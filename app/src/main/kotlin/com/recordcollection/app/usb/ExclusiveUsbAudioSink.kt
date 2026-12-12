@@ -20,8 +20,8 @@ import java.nio.ByteOrder
  * An [AudioSink] that sends PCM straight to a USB DAC (bypassing Android's mixer) when exclusive
  * mode is enabled and the DAC supports the stream; otherwise it behaves exactly like [fallback].
  *
- * Wire format is always 24-bit stereo: float / 24-bit / 16-bit (shifted left 8) input is
- * value-preserving, so lossless for 16- and 24-bit sources.
+ * Wire format is 24-bit stereo where the DAC offers it (float / 24-bit / 16-bit input is value-preserving,
+ * so lossless for 16- and 24-bit sources); a 16-bit source goes untouched to a DAC that only has 16-bit modes.
  */
 @OptIn(UnstableApi::class)
 class ExclusiveUsbAudioSink(
@@ -32,6 +32,9 @@ class ExclusiveUsbAudioSink(
 
     /** Set by the service: true = ignore the phone volume and send at 100%. */
     var fixedVolumeProvider: () -> Boolean = { false }
+
+    /** Set by the service: the experimental Android bit-perfect route is switched on. */
+    var androidBitPerfectProvider: () -> Boolean = { false }
 
     private val out = UsbAudioOutput()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -59,6 +62,12 @@ class ExclusiveUsbAudioSink(
         }
     }
     private var usbActive = false
+
+    /** Bits per sample on the USB wire: 24 where the DAC allows it, 16 for a 16-bit source on a 16-bit-only mode. */
+    private var wireBits = 24
+    private var pendingWireBits = 24
+    private val wireBytes get() = wireBits / 8
+    private val frameBytes get() = 2 * wireBytes
 
     // Input description for the current stream.
     private var inEncoding = C.ENCODING_INVALID
@@ -88,6 +97,69 @@ class ExclusiveUsbAudioSink(
         return false
     }
 
+    // ── Android's bit-perfect mixer route (API 34+) ──────────────────────────────
+
+    private val mediaAttributes = android.media.AudioAttributes.Builder()
+        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+    private var bitPerfectDevice: android.media.AudioDeviceInfo? = null
+
+    private fun usbOutputDevice() = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+        it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+            it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
+            it.type == android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY
+    }
+
+    private fun clearAndroidBitPerfect() {
+        val dev = bitPerfectDevice ?: return
+        bitPerfectDevice = null
+        if (android.os.Build.VERSION.SDK_INT >= 34) runCatching { audioManager.clearPreferredMixerAttributes(mediaAttributes, dev) }
+    }
+
+    /**
+     * Asks Android to carry this track to the DAC without mixing or resampling. True only when the
+     * platform accepted a bit-perfect mixer configuration that matches the track exactly.
+     */
+    private fun requestAndroidBitPerfect(format: Format): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 34 || !androidBitPerfectProvider() || !isUsbPresentForBitPerfect()) {
+            clearAndroidBitPerfect(); return false
+        }
+        if (format.sampleMimeType != MimeTypes.AUDIO_RAW || format.channelCount != 2) { clearAndroidBitPerfect(); return false }
+        val wanted = when (format.pcmEncoding) {
+            C.ENCODING_PCM_16BIT -> android.media.AudioFormat.ENCODING_PCM_16BIT
+            C.ENCODING_PCM_24BIT -> android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED
+            C.ENCODING_PCM_32BIT -> android.media.AudioFormat.ENCODING_PCM_32BIT
+            C.ENCODING_PCM_FLOAT -> android.media.AudioFormat.ENCODING_PCM_FLOAT
+            else -> { clearAndroidBitPerfect(); return false }
+        }
+        return try {
+            val dev = usbOutputDevice() ?: return false
+            val match = audioManager.getSupportedMixerAttributes(dev).firstOrNull {
+                it.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
+                    it.format.sampleRate == format.sampleRate && it.format.encoding == wanted
+            }
+            if (match == null) {
+                UsbLog.log("android bit-perfect: no mixer config for ${format.sampleRate} Hz enc=$wanted")
+                clearAndroidBitPerfect()
+                lastHuman = "Android offers no bit-perfect mode for ${khz(format.sampleRate)} on ${dacName()}."
+                false
+            } else {
+                val ok = audioManager.setPreferredMixerAttributes(mediaAttributes, dev, match)
+                val now = audioManager.getPreferredMixerAttributes(mediaAttributes, dev)
+                val on = ok && now?.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+                UsbLog.log("android bit-perfect: set=$ok active=$on for ${format.sampleRate} Hz enc=$wanted")
+                if (on) bitPerfectDevice = dev
+                on
+            }
+        } catch (e: Throwable) {
+            UsbLog.log("android bit-perfect failed: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
+    }
+
+    private fun isUsbPresentForBitPerfect() = usbOutputDevice() != null
+
     private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(hz / 1000.0)} kHz"
     private fun dacName() = AudioPathMonitor.info.value.usbDac?.name ?: "your DAC"
 
@@ -101,8 +173,14 @@ class ExclusiveUsbAudioSink(
             else -> return why("unsupported PCM encoding ${format.pcmEncoding}",
                 "This audio format can't be sent in exclusive mode. Playing through Android.")
         }
-        val rates = UsbAudioOutput.supportedRates24(context)
-        if (rates.isEmpty()) {
+        val caps = UsbAudioOutput.capabilities(context)
+        if (caps != null && !caps.usable) {
+            val msg = if (caps.uacVersion == 2)
+                "${dacName()} uses USB Audio Class 2, which exclusive mode doesn't support yet. Playing through Android."
+            else "${dacName()} has no stereo 16- or 24-bit mode that exclusive mode can use. Playing through Android."
+            return why("DAC not usable: UAC${caps.uacVersion}, no stereo 16/24-bit alt", msg)
+        }
+        if (caps == null) {
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastPermissionRequest > 30_000) {
                 lastPermissionRequest = now
@@ -112,8 +190,13 @@ class ExclusiveUsbAudioSink(
             return why("no DAC / no USB permission / not UAC1 — accept the USB prompt, then start the next track",
                 "Allow USB access so the app can send audio straight to the DAC.")
         }
-        if (format.sampleRate !in rates) return why("rate ${format.sampleRate} not in $rates",
-            "${khz(format.sampleRate)} isn't supported by ${dacName()} (it supports ${rates.sorted().joinToString(", ") { khz(it) }}). Playing through Android, which may resample it.")
+        val rate24 = format.sampleRate in caps.rates24
+        val rate16 = format.sampleRate in caps.rates16
+        if (!rate24 && !rate16) return why("rate ${format.sampleRate} not in ${caps.allRates}",
+            "${khz(format.sampleRate)} isn't supported by ${dacName()} (it supports ${caps.allRates.sorted().joinToString(", ") { khz(it) }}). Playing through Android, which may resample it.")
+        if (!rate24 && format.pcmEncoding != C.ENCODING_PCM_16BIT) return why("DAC takes ${khz(format.sampleRate)} only as 16-bit, source is deeper",
+            "${dacName()} accepts ${khz(format.sampleRate)} only as 16-bit, and this record is higher resolution. Playing through Android.")
+        pendingWireBits = if (rate24) 24 else 16
         lastReason = null
         lastHuman = null
         return true
@@ -129,11 +212,12 @@ class ExclusiveUsbAudioSink(
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         UsbLog.log("sink.configure: rate=${inputFormat.sampleRate} enc=${AudioPathMonitor.encodingName(inputFormat.pcmEncoding)} ch=${inputFormat.channelCount}")
         if (usbCandidate(inputFormat)) {
-            val same = out.isStreaming && out.openRate == inputFormat.sampleRate
+            val same = out.isStreaming && out.openRate == inputFormat.sampleRate && out.openBitDepth == pendingWireBits
+            wireBits = pendingWireBits
             if (!same) {
                 closeUsb()
                 super.reset()   // release the normal AudioTrack so it doesn't hold the device
-                val err = out.open(context, inputFormat.sampleRate, 24, 2, startPaused = !playing)
+                val err = out.open(context, inputFormat.sampleRate, wireBits, 2, startPaused = !playing)
                 if (err != null) {
                     Timber.tag("[UsbDac]").w("Exclusive open failed (%s) — falling back to normal output", err)
                     lastHuman = "Couldn't start exclusive output on ${dacName()} ($err). Playing through Android."
@@ -146,6 +230,7 @@ class ExclusiveUsbAudioSink(
                 }
             }
             usbActive = true
+            clearAndroidBitPerfect()
             UsbLog.log("sink: EXCLUSIVE active")
             inEncoding = inputFormat.pcmEncoding
             rate = inputFormat.sampleRate
@@ -157,6 +242,8 @@ class ExclusiveUsbAudioSink(
             val wasUsb = usbActive || out.isStreaming
             if (wasUsb) { closeUsb(); publish(null, null) }
             usbActive = false
+            val bitPerfect = requestAndroidBitPerfect(inputFormat)
+            AudioPathMonitor.update { it.copy(androidBitPerfect = bitPerfect) }
             super.configure(inputFormat, specifiedBufferSize, outputChannels)
             if (wasUsb) syncNormalPlayState()
             val reason = if (isEnabled()) lastHuman else null
@@ -179,7 +266,7 @@ class ExclusiveUsbAudioSink(
             it.copy(
                 exclusiveUsb = format != null,
                 exclusiveInfo = when {
-                    format != null -> "${format.sampleRate / 1000.0} kHz, 24-bit wire, input ${AudioPathMonitor.encodingName(format.pcmEncoding)}"
+                    format != null -> "${format.sampleRate / 1000.0} kHz, $wireBits-bit wire, input ${AudioPathMonitor.encodingName(format.pcmEncoding)}"
                     error != null -> "fallback: $error"
                     else -> null
                 },
@@ -212,7 +299,7 @@ class ExclusiveUsbAudioSink(
         if (!usbActive) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         pump()
         // Back-pressure: keep at most ~250 ms of converted audio waiting.
-        if (queuedBytes > rate * 6L / 4) return false
+        if (queuedBytes > rate * frameBytes.toLong() / 4) return false
         if (needsTimeline) {
             startMediaTimeUs = presentationTimeUs
             playedBase = queuedFramesTotal
@@ -222,7 +309,7 @@ class ExclusiveUsbAudioSink(
         val wire = convert(buffer)
         if (wire.isNotEmpty()) {
             queue.addLast(wire); queuedBytes += wire.size
-            queuedFramesTotal += wire.size / 6
+            queuedFramesTotal += wire.size / frameBytes
         }
         pump()
         return true
@@ -266,7 +353,7 @@ class ExclusiveUsbAudioSink(
         AudioPathMonitor.update { it.copy(reconnecting = true) }
         val r = rate
         closeUsb()
-        val err = out.open(context, r, 24, 2, startPaused = !playing)
+        val err = out.open(context, r, wireBits, 2, startPaused = !playing)
         if (err == null) {
             usbActive = true
             resetStreamState()
@@ -310,6 +397,14 @@ class ExclusiveUsbAudioSink(
             else -> 4
         }
         val samples = b.remaining() / bytesPerSample
+        if (wireBits == 16) {
+            // A 16-bit source on a 16-bit wire: the samples go through untouched (bit-perfect).
+            val out16 = ByteArray(samples * 2)
+            b.get(out16, 0, samples * 2)
+            b.position(b.limit())
+            if (gain != 1.0) applyGain16(out16)
+            return out16
+        }
         val dst = ByteArray(samples * 3)
         var o = 0
         when (inEncoding) {
@@ -332,6 +427,18 @@ class ExclusiveUsbAudioSink(
         b.position(b.limit())
         if (gain != 1.0) applyGain(dst)
         return dst
+    }
+
+    /** Scales packed 16-bit LE samples in place. */
+    private fun applyGain16(buf: ByteArray) {
+        val g = gain
+        var i = 0
+        while (i + 1 < buf.size) {
+            val v = (buf[i].toInt() and 0xFF) or (buf[i + 1].toInt() shl 8)
+            val r = Math.round(v * g).toInt().coerceIn(-32768, 32767)
+            buf[i] = r.toByte(); buf[i + 1] = (r shr 8).toByte()
+            i += 2
+        }
     }
 
     /** Scales packed 24-bit LE samples in place. */
@@ -388,6 +495,7 @@ class ExclusiveUsbAudioSink(
 
     override fun release() {
         UsbLog.log("sink.release")
+        clearAndroidBitPerfect()
         closeUsb()
         super.release()
     }

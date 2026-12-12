@@ -72,6 +72,7 @@ class PlaybackService : MediaSessionService() {
     private var usbEventReceiver: BroadcastReceiver? = null
     @Volatile private var exclusiveUsbEnabled = false
     @Volatile private var fixedVolume = false
+    @Volatile private var androidBitPerfect = false
 
     // ─── Scrobble state ───────────────────────────────────────────────────────
     private var scrobblingEnabled = false
@@ -99,6 +100,9 @@ class PlaybackService : MediaSessionService() {
                 exclusiveUsbEnabled = on
                 AudioPathMonitor.update { it.copy(exclusiveRequested = on) }
             }
+        }
+        serviceScope.launch {
+            app.playbackConfigStore.androidBitPerfect.collect { androidBitPerfect = it }
         }
         serviceScope.launch {
             app.playbackConfigStore.fixedVolume.collect { fixed ->
@@ -226,7 +230,10 @@ class PlaybackService : MediaSessionService() {
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build(),
-            ) { exclusiveUsbEnabled }.also { it.fixedVolumeProvider = { fixedVolume } }
+            ) { exclusiveUsbEnabled }.also {
+                it.fixedVolumeProvider = { fixedVolume }
+                it.androidBitPerfectProvider = { androidBitPerfect }
+            }
         }
 
         val exoPlayer = ExoPlayer.Builder(this, renderersFactory)

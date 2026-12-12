@@ -244,19 +244,26 @@ private fun NowPlayingControls(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The title scrolls only when it does not fit, starts at the left, and rests there first.
+            var titleOverflows by remember(state.currentSongTitle) { mutableStateOf(false) }
             Text(
                 text = state.currentSongTitle,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Clip,
+                onTextLayout = { if (it.hasVisualOverflow) titleOverflows = true },
                 modifier = Modifier
                     .weight(1f)
-                    .basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        initialDelayMillis = 2000,
-                        velocity = 40.dp,
+                    .then(
+                        if (titleOverflows) Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 2500,
+                            repeatDelayMillis = 2500,
+                            velocity = 40.dp,
+                        ) else Modifier,
                     ),
             )
             IconButton(onClick = onStarClick) {

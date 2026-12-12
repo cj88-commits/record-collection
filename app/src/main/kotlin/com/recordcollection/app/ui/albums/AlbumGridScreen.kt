@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recordcollection.app.data.repository.SyncState
 import com.recordcollection.app.ui.common.AlbumCardItem
 import com.recordcollection.app.ui.common.DarkBackground
+import com.recordcollection.app.ui.common.sectionRank
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -157,7 +158,7 @@ fun AlbumGridScreen(
     }
 
     // Current section label derived from the topmost visible item
-    val showJumpTo = sortOrder == AlbumSortOrder.A_Z || sortOrder == AlbumSortOrder.BY_YEAR
+    val showJumpTo = sortOrder == AlbumSortOrder.ARTIST || sortOrder == AlbumSortOrder.TITLE || sortOrder == AlbumSortOrder.BY_YEAR
     val currentSectionLabel by remember {
         derivedStateOf {
             val items = state.gridItems
@@ -193,8 +194,8 @@ fun AlbumGridScreen(
     if (showJumpSheet) {
         val labels = remember(sectionHeaderIndices, sortOrder) {
             when (sortOrder) {
-                AlbumSortOrder.A_Z -> sectionHeaderIndices.keys
-                    .sortedWith(compareBy { if (it == "#") "\uFFFF" else it })
+                AlbumSortOrder.ARTIST, AlbumSortOrder.TITLE -> sectionHeaderIndices.keys
+                    .sortedWith(compareBy<String> { sectionRank(it) }.thenBy { it })
                 AlbumSortOrder.BY_YEAR -> sectionHeaderIndices.keys
                     .sortedBy { it.trimEnd('s').toIntOrNull() ?: Int.MAX_VALUE }
                 else -> emptyList()
@@ -324,6 +325,7 @@ fun AlbumGridScreen(
                             genres = state.genres,
                             decades = state.decades,
                             onGenre = viewModel::setGenre,
+                            onKind = viewModel::setKind,
                             onDecade = viewModel::setDecade,
                             findOpen = findOpen,
                             onToggleFind = { findOpen = !findOpen },
@@ -373,22 +375,6 @@ fun AlbumGridScreen(
                         },
                     )
                 }
-                !state.hasAlbums && !isActivelySyncing && isApiClientReady &&
-                    sortOrder == AlbumSortOrder.DOWNLOADED -> {
-                    FilterEmptyState(
-                        icon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.White.copy(alpha = 0.3f)) },
-                        message = "No downloaded records yet",
-                        sortBar = {
-                            SortBar(
-                                sortOrder = sortOrder,
-                                onSortOrderSelected = viewModel::setSortOrder,
-                                jumpToLabel = null,
-                                onJumpToClick = {},
-                            )
-                        },
-                    )
-                }
-
                 !state.hasAlbums && state.onPhoneOnly && !filters.isActive && isApiClientReady && !isActivelySyncing -> {
                     Column {
                         SortBar(
@@ -459,6 +445,7 @@ fun AlbumGridScreen(
                         genres = state.genres,
                         decades = state.decades,
                         onGenre = viewModel::setGenre,
+                            onKind = viewModel::setKind,
                         onDecade = viewModel::setDecade,
                         findOpen = findOpen,
                         onToggleFind = { findOpen = !findOpen },
@@ -602,6 +589,7 @@ private fun SortBar(
     decades: List<Int> = emptyList(),
     onGenre: ((String?) -> Unit)? = null,
     onDecade: ((Int?) -> Unit)? = null,
+    onKind: ((ReleaseKind) -> Unit)? = null,
     findOpen: Boolean = false,
     onToggleFind: (() -> Unit)? = null,
     onPhoneOnly: Boolean = false,
@@ -647,6 +635,13 @@ private fun SortBar(
             MenuChip(
                 title = "Decade", selected = filters.decade, options = decades,
                 optionLabel = { "${it}s" }, allLabel = "All decades", onSelect = onDecade,
+            )
+        }
+        if (filters != null && onKind != null) {
+            BrowseChip(
+                label = filters.kind.label,
+                active = filters.kind != ReleaseKind.ALL,
+                onClick = { onKind(filters.kind.next()) },
             )
         }
         if (onToggleFind != null) {

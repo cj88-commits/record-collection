@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -213,7 +214,22 @@ private fun JumpBar(
     if (count < 2) return
     BoxWithConstraints(modifier = modifier.fillMaxWidth().height(60.dp)) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val density = LocalDensity.current
+        // The labels that fit, with where each sits. Taps and drags near one snap to its first record.
+        val shown = remember(sections, count, widthPx) {
+            val minGap = with(density) { 22.dp.toPx() }
+            val out = mutableListOf<Triple<String, Int, Float>>()
+            var lastX = -100f
+            sections.forEach { (label, index) ->
+                val x = (index.toFloat() / (count - 1)) * widthPx
+                if (x - lastX >= minGap) { lastX = x; out.add(Triple(label, index, x)) }
+            }
+            out
+        }
+        val snapPx = with(density) { 12.dp.toPx() }
         fun seek(x: Float) {
+            val near = shown.minByOrNull { kotlin.math.abs(it.third - x) }
+            if (near != null && kotlin.math.abs(near.third - x) <= snapPx) { onSeek(near.second); return }
             val f = (x / widthPx).coerceIn(0f, 1f)
             onSeek((f * (count - 1)).roundToInt())
         }
@@ -240,19 +256,14 @@ private fun JumpBar(
                     .background(Color.White),
             )
             // Section labels at their proportional positions, skipping ones that would crowd.
-            var lastX = -100f
-            sections.forEach { (label, index) ->
-                val x = (index.toFloat() / (count - 1)) * widthPx
-                if (x - lastX >= with(LocalDensity.current) { 22.dp.toPx() }) {
-                    lastX = x
-                    Text(
-                        text = railLabel(label),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        color = AppColor.TextTertiary,
-                        modifier = Modifier.align(Alignment.TopStart).offset(x = barWidth * (x / widthPx) - 5.dp, y = 26.dp),
-                    )
-                }
+            shown.forEach { (label, _, x) ->
+                Text(
+                    text = railLabel(label),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    color = AppColor.TextTertiary,
+                    modifier = Modifier.align(Alignment.TopStart).offset(x = barWidth * (x / widthPx) - 5.dp, y = 26.dp),
+                )
             }
         }
     }

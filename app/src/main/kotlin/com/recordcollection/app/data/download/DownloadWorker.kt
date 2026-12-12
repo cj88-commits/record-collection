@@ -50,8 +50,9 @@ class DownloadWorker(
         }
 
         val downloadConfigStore = DownloadConfigStore(app)
-        val downloadFormat = withContext(Dispatchers.IO) { downloadConfigStore.downloadFormat.first() }
-        val downloadMaxBitRate = withContext(Dispatchers.IO) { downloadConfigStore.downloadMaxBitRate.first() }
+        // Records are always downloaded as the original file.
+        val downloadFormat = "raw"
+        val downloadMaxBitRate = 0
 
         val album = withContext(Dispatchers.IO) { db.albumDao().getById(albumId) }
         if (album == null) {

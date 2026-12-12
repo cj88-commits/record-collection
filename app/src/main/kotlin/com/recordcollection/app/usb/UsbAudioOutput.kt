@@ -8,6 +8,12 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import timber.log.Timber
 
+/** What a USB DAC can take over the exclusive path: stereo PCM rates by wire depth (UAC1 only). */
+data class DacCaps(val uacVersion: Int, val rates16: Set<Int>, val rates24: Set<Int>) {
+    val usable: Boolean get() = rates16.isNotEmpty() || rates24.isNotEmpty()
+    val allRates: Set<Int> get() = rates16 + rates24
+}
+
 /** Native helpers that don't depend on an open stream. */
 object UsbNative {
     init { System.loadLibrary("usbaudio") }
@@ -169,32 +175,40 @@ class UsbAudioOutput {
         /** True while any exclusive stream (the player's or a test) holds the DAC. */
         val inUse: Boolean get() = streamInUse
         private var cachedFor: String? = null
-        private var cachedRates: Set<Int> = emptySet()
+        private var cachedCaps: DacCaps? = null
 
         /**
-         * Sample rates the DAC accepts as 24-bit stereo, or empty if there is no UAC1 DAC with
-         * USB permission. Cached per device (opening the device to read descriptors is not free).
+         * What the connected USB DAC offers, read from its descriptors, or null if there is no audio
+         * device or no USB permission yet. Cached per device (opening it to read descriptors is not free).
          */
         @Synchronized
-        fun supportedRates24(context: Context): Set<Int> {
+        fun capabilities(context: Context): DacCaps? {
             val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
             val device = usb.deviceList.values.firstOrNull { d ->
                 (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO }
-            } ?: run { cachedFor = null; return emptySet() }
-            if (!usb.hasPermission(device)) return emptySet()
+            } ?: run { cachedFor = null; cachedCaps = null; return null }
+            if (!usb.hasPermission(device)) return null
             // Never open a second connection to the DAC while a stream is running.
-            if (streamInUse && cachedFor != null) return cachedRates
+            if (streamInUse && cachedFor != null) return cachedCaps
             val key = "${device.deviceName}:${device.vendorId}:${device.productId}"
-            if (key == cachedFor) return cachedRates
-            val c = usb.openDevice(device) ?: return emptySet()
-            val rates = try {
-                UsbAudioDescriptors.parse(c.rawDescriptors)
-                    ?.takeIf { it.uacVersion == 1 }
-                    ?.alts?.filter { it.channels == 2 && it.subslotBytes == 3 && it.bitResolution == 24 }
-                    ?.flatMap { it.rates }?.toSet() ?: emptySet()
+            if (key == cachedFor) return cachedCaps
+            val c = usb.openDevice(device) ?: return null
+            val caps = try {
+                UsbAudioDescriptors.parse(c.rawDescriptors)?.let { d ->
+                    fun rates(bits: Int) = d.alts.filter { it.channels == 2 && it.bitResolution == bits && it.subslotBytes == bits / 8 }
+                        .flatMap { it.rates }.toSet()
+                    DacCaps(
+                        uacVersion = d.uacVersion,
+                        rates16 = if (d.uacVersion == 1) rates(16) else emptySet(),
+                        rates24 = if (d.uacVersion == 1) rates(24) else emptySet(),
+                    )
+                }
             } finally { c.close() }
-            cachedFor = key; cachedRates = rates
-            return rates
+            cachedFor = key; cachedCaps = caps
+            return caps
         }
+
+        /** Sample rates the DAC accepts as 24-bit stereo, or empty. */
+        fun supportedRates24(context: Context): Set<Int> = capabilities(context)?.rates24 ?: emptySet()
     }
 }

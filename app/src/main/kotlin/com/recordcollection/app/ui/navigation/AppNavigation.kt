@@ -83,6 +83,7 @@ fun AppNavigation() {
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in tabRoutes
+    val onNowPlaying = currentRoute == Screen.NowPlaying.route
 
     // Callback updated by the Random composable; invoked when the tab is re-tapped
     var randomReselectCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -106,19 +107,16 @@ fun AppNavigation() {
             // edge, so give it the same surface under the gesture area instead of letting the gesture
             // bar overlap it.
             Column(
-                modifier = if (!showBottomBar && playbackState.isActive) {
+                modifier = if (!showBottomBar && playbackState.isActive && !onNowPlaying) {
                     Modifier.background(Color(0xFF111111)).navigationBarsPadding()
                 } else Modifier,
             ) {
-                MiniPlayer(
+                // The full player already shows the title and the buttons, so no mini-player under it.
+                if (!onNowPlaying) MiniPlayer(
                     state = playbackState,
                     isOnline = isOnline,
                     onPlayPause = playbackViewModel::playPause,
-                    onTap = {
-                        if (currentRoute != Screen.NowPlaying.route) {
-                            navController.navigate(Screen.NowPlaying.route)
-                        }
-                    },
+                    onTap = { navController.navigate(Screen.NowPlaying.route) },
                 )
                 if (showBottomBar) {
                     AppBottomBar(

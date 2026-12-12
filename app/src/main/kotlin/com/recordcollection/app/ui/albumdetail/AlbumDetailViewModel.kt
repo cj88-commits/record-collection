@@ -79,6 +79,7 @@ class AlbumDetailViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val isOnline: StateFlow<Boolean> = connectivityMonitor.isOnline
+    val isOnWifi: StateFlow<Boolean> = connectivityMonitor.isOnWifi
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     private val _savedPosition = MutableStateFlow<PlaybackPositionEntity?>(null)

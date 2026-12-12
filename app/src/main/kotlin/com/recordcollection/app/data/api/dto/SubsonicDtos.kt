@@ -164,6 +164,9 @@ data class SongDto(
     val contentType: String? = null,
     val suffix: String? = null,
     val bitRate: Int? = null,
+    /** OpenSubsonic extras, absent on servers that do not send them. */
+    val bitDepth: Int? = null,
+    val samplingRate: Int? = null,
     /** ISO-8601 date string set when the user has starred this song. */
     val starred: String? = null,
 )

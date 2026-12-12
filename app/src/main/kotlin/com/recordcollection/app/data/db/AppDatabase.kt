@@ -20,10 +20,19 @@ import com.recordcollection.app.data.db.entity.RecentlyPlayedEntity
 import com.recordcollection.app.data.db.entity.SongEntity
 import com.recordcollection.app.data.db.entity.SyncMetadataEntity
 
-// Schema migrations: fallbackToDestructiveMigration() is intentional for this app.
+// Schema migrations: named migrations keep downloads; fallbackToDestructiveMigration() is the safety net.
 // All data (artists, albums, songs) is re-synced from the Subsonic server on next launch,
 // so dropping the database on a version bump is acceptable. If user-generated data (e.g.
 // custom playlists) is added in future, named Migration objects will be required.
+
+/** Adds what the server says about each file: bit depth, sample rate and size. Nothing is lost. */
+private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE songs ADD COLUMN bitDepth INTEGER")
+        db.execSQL("ALTER TABLE songs ADD COLUMN samplingRate INTEGER")
+        db.execSQL("ALTER TABLE songs ADD COLUMN sizeBytes INTEGER")
+    }
+}
 
 @Database(
     entities = [
@@ -35,7 +44,7 @@ import com.recordcollection.app.data.db.entity.SyncMetadataEntity
         SyncMetadataEntity::class,
         PendingStarEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -60,6 +69,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "record_collection.db",
                 )
+                    .addMigrations(MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

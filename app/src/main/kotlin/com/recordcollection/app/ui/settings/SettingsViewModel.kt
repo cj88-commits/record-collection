@@ -99,6 +99,7 @@ data class SettingsUiState(
     // Playback
     val exclusiveUsbEnabled: Boolean = false,
     val fixedVolume: Boolean = false,
+    val androidBitPerfect: Boolean = false,
     val scrobblingEnabled: Boolean = false,
     // Image cache
     val imageCacheSizeLimit: ImageCacheSizeLimit = ImageCacheSizeLimit.MB_1024,
@@ -172,6 +173,11 @@ class SettingsViewModel(
             launch {
                 playbackStore.fixedVolume.collect { fixed ->
                     _uiState.update { it.copy(fixedVolume = fixed) }
+                }
+            }
+            launch {
+                playbackStore.androidBitPerfect.collect { on ->
+                    _uiState.update { it.copy(androidBitPerfect = on) }
                 }
             }
             launch {
@@ -359,6 +365,11 @@ class SettingsViewModel(
     fun setFixedVolume(fixed: Boolean) {
         _uiState.update { it.copy(fixedVolume = fixed) }
         viewModelScope.launch { playbackStore.setFixedVolume(fixed) }
+    }
+
+    fun setAndroidBitPerfect(enabled: Boolean) {
+        _uiState.update { it.copy(androidBitPerfect = enabled) }
+        viewModelScope.launch { playbackStore.setAndroidBitPerfect(enabled) }
     }
 
     fun setExclusiveUsbEnabled(enabled: Boolean) {

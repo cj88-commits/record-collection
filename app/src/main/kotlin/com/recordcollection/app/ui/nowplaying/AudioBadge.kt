@@ -88,13 +88,14 @@ fun audioBadgeModel(info: AudioPathInfo, nowMs: Long): AudioBadgeModel {
     val state = when {
         info.reconnecting -> BadgeState.RECONNECTING
         info.exclusiveUsb && lossless && gainOne && !glitch -> BadgeState.BIT_PERFECT
+        info.androidBitPerfect && !info.exclusiveUsb && lossless -> BadgeState.BIT_PERFECT
         info.exclusiveUsb -> BadgeState.EXCLUSIVE
         info.exclusiveRequested && info.usbDac != null && info.fallbackReason != null -> BadgeState.FALLBACK
         else -> BadgeState.ANDROID_AUDIO
     }
 
     val label = when (state) {
-        BadgeState.BIT_PERFECT -> "Bit-perfect"
+        BadgeState.BIT_PERFECT -> if (info.androidBitPerfect && !info.exclusiveUsb) "Bit-perfect · Android" else "Bit-perfect"
         BadgeState.EXCLUSIVE -> "Exclusive"
         BadgeState.ANDROID_AUDIO -> "Android audio"
         BadgeState.FALLBACK -> "Fallback"
@@ -109,7 +110,7 @@ fun audioBadgeModel(info: AudioPathInfo, nowMs: Long): AudioBadgeModel {
     }
 
     val verdict = when (state) {
-        BadgeState.BIT_PERFECT -> "Bit-perfect"
+        BadgeState.BIT_PERFECT -> if (info.androidBitPerfect && !info.exclusiveUsb) "Bit-perfect via Android" else "Bit-perfect"
         BadgeState.EXCLUSIVE -> "Exclusive, not bit-perfect"
         BadgeState.ANDROID_AUDIO -> "Android audio"
         BadgeState.FALLBACK -> "Using Android audio"
@@ -117,7 +118,10 @@ fun audioBadgeModel(info: AudioPathInfo, nowMs: Long): AudioBadgeModel {
     }
 
     val explanation = when (state) {
-        BadgeState.BIT_PERFECT -> "Audio reaches your DAC exactly as stored. Android's mixer is bypassed."
+        BadgeState.BIT_PERFECT ->
+            if (info.androidBitPerfect && !info.exclusiveUsb)
+                "Android's bit-perfect route is active: the mixer does not resample or change the audio on its way to your DAC. Set the volume on the DAC."
+            else "Audio reaches your DAC exactly as stored. Android's mixer is bypassed."
         BadgeState.EXCLUSIVE -> exclusiveWhy
         BadgeState.ANDROID_AUDIO ->
             if (info.usbDac == null) "No USB DAC is connected. Android's mixer handles the audio."

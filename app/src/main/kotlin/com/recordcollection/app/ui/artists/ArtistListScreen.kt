@@ -113,7 +113,8 @@ fun ArtistListScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    // The letter rail has its own gutter, so it never sits on top of covers.
+                    modifier = Modifier.fillMaxSize().padding(end = 28.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
                     items(shelves, key = { it.artist.id }) { shelf ->
@@ -159,7 +160,7 @@ private fun ArtistShelfRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onArtistClick)
-                .padding(start = 16.dp, end = 36.dp),
+                .padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -184,7 +185,7 @@ private fun ArtistShelfRow(
         if (shelf.albums.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 40.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(shelf.albums, key = { it.id }) { album ->
