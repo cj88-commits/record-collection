@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -101,7 +102,14 @@ fun AppNavigation() {
         containerColor = DarkBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            Column {
+            // With no nav bar below it (album, artist, settings screens) the mini-player is the bottom
+            // edge, so give it the same surface under the gesture area instead of letting the gesture
+            // bar overlap it.
+            Column(
+                modifier = if (!showBottomBar && playbackState.isActive) {
+                    Modifier.background(Color(0xFF111111)).navigationBarsPadding()
+                } else Modifier,
+            ) {
                 MiniPlayer(
                     state = playbackState,
                     isOnline = isOnline,

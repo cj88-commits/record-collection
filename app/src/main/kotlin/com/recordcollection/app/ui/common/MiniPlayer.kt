@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -65,14 +66,19 @@ fun MiniPlayer(
                 .clickable(onClick = onTap),
         ) {
             // Progress runs along the top edge of the dock, the usual place for it.
-            LinearProgressIndicator(
-                progress = { progress },
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp),
-                color = AppColor.Accent,
-                trackColor = Color.White.copy(alpha = 0.10f),
-            )
+                    .height(2.dp)
+                    .background(Color.White.copy(alpha = 0.10f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .background(AppColor.Accent),
+                )
+            }
             Row(
                 modifier = Modifier
                     .background(AppColor.Surface)
