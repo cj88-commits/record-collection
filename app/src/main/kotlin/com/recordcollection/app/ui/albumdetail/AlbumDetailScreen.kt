@@ -418,8 +418,6 @@ fun AlbumDetailScreen(
                     }
 
                     DownloadButton(
-                        sizeLabel = songs.takeIf { it.isNotEmpty() }
-                            ?.let { formatSize(com.recordcollection.app.data.download.StorageUtils.estimatedAlbumBytes(it)) },
                         downloadState = downloadState,
                         downloadProgressFlow = viewModel.downloadProgress,
                         onDownload = {
@@ -474,7 +472,6 @@ fun AlbumDetailScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadButton(
-    sizeLabel: String?,
     downloadState: DownloadState,
     downloadProgressFlow: StateFlow<Int>,
     onDownload: () -> Unit,
@@ -505,8 +502,7 @@ private fun DownloadButton(
         color = bgColor,
         contentColor = contentColor,
         modifier = Modifier
-            .height(40.dp)
-            .widthIn(min = 40.dp)
+            .size(40.dp)
             .combinedClickable(
                 onClick = {
                     when (downloadState) {
@@ -524,14 +520,7 @@ private fun DownloadButton(
         Box(contentAlignment = Alignment.Center) {
             when (downloadState) {
                 DownloadState.NONE -> {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Filled.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
-                        Text(if (sizeLabel != null) "Download · $sizeLabel" else "Download", style = MaterialTheme.typography.labelLarge)
-                    }
+                    Icon(Icons.Filled.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
                 }
                 DownloadState.QUEUED -> {
                     CircularProgressIndicator(

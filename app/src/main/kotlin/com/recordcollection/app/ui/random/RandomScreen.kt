@@ -224,6 +224,8 @@ fun RandomScreen(
                 modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
             )
 
+            // The strip always keeps its space, so the sleeve above is the same size on the first pull as on the fifth.
+            Box(Modifier.fillMaxWidth().height(96.dp)) {
             if (state.earlier.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -252,6 +254,7 @@ fun RandomScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
