@@ -13,6 +13,7 @@ sealed class Screen(val route: String) {
     }
     data object NowPlaying : Screen("now_playing")
     data object AudioDiagnostics : Screen("audio_diagnostics")
+    data object Downloads : Screen("downloads")
     data object ServerConfig : Screen("server_config?firstLaunch={firstLaunch}") {
         fun createRoute(isFirstLaunch: Boolean) = "server_config?firstLaunch=$isFirstLaunch"
     }

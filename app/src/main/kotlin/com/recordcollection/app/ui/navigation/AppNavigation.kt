@@ -155,6 +155,7 @@ fun AppNavigation() {
                     viewModel = vm,
                     onNavigateUp = if (isFirstLaunch) null else ({ navController.navigateUp() }),
                     onOpenDiagnostics = { navController.navigate(Screen.AudioDiagnostics.route) },
+                    onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
                     onNavigateToServerConfig = {
                         navController.navigate(Screen.ServerConfig.createRoute(isFirstLaunch))
                     },
@@ -264,6 +265,16 @@ fun AppNavigation() {
                 )
             }
 
+            composable(Screen.Downloads.route) {
+                val vm: com.recordcollection.app.ui.downloads.DownloadsViewModel = viewModel(
+                    factory = com.recordcollection.app.ui.downloads.DownloadsViewModelFactory(context),
+                )
+                com.recordcollection.app.ui.downloads.DownloadsScreen(
+                    viewModel = vm,
+                    onNavigateUp = { navController.navigateUp() },
+                    onAlbumClick = { albumId, _ -> navController.navigate(Screen.AlbumDetail.createRoute(albumId)) },
+                )
+            }
             composable(Screen.AudioDiagnostics.route) {
                 AudioDiagnosticsScreen(onNavigateUp = { navController.navigateUp() })
             }

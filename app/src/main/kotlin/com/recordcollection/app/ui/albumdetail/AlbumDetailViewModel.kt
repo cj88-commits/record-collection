@@ -267,6 +267,11 @@ class AlbumDetailViewModel(
         }
     }
 
+    /** The download was waiting for unmetered Wi-Fi; do it now over whatever connection there is. */
+    fun downloadOnAnyNetwork() {
+        viewModelScope.launch { downloadRepository.enqueueDownload(albumId, anyNetwork = true) }
+    }
+
     fun cancelDownload() {
         viewModelScope.launch {
             downloadRepository.cancelDownload(albumId)

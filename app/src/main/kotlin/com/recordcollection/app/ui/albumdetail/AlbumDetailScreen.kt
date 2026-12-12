@@ -195,6 +195,22 @@ fun AlbumDetailScreen(
         )
     }
 
+    // Downloads run as a foreground service with a progress notification; ask Android for permission to
+    // show it the first time (on Android 13+). The download starts whatever the answer.
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val wifiOnlySetting by remember { com.recordcollection.app.data.datastore.DownloadConfigStore(appContext).wifiOnly }
+        .collectAsStateWithLifecycle(initialValue = true)
+    val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { viewModel.downloadAlbum() }
+    val startDownload: () -> Unit = {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else viewModel.downloadAlbum()
+    }
+
     val playbackState by playbackViewModel.state.collectAsStateWithLifecycle()
     val isThisAlbumActive = playbackState.isActive && playbackState.albumId == album?.id
 
@@ -364,11 +380,16 @@ fun AlbumDetailScreen(
                     DownloadButton(
                         downloadState = downloadState,
                         downloadProgressFlow = viewModel.downloadProgress,
-                        onDownload = viewModel::downloadAlbum,
+                        onDownload = startDownload,
                         onCancel = viewModel::cancelDownload,
                         onDelete = { showDeleteDialog = true },
                     )
                 }
+            }
+
+            // Waiting note: shown when a download has sat in the queue for a while.
+            if (downloadState == DownloadState.QUEUED) {
+                item { WaitingForNetworkNote(wifiOnly = wifiOnlySetting, onAnyNetwork = viewModel::downloadOnAnyNetwork) }
             }
 
             // 4. Loading spinner
@@ -543,6 +564,31 @@ private fun TrackRow(
                 tint = if (song.starred) Color(0xFFFFC107) else Color.White.copy(alpha = 0.4f),
                 modifier = Modifier.size(18.dp),
             )
+        }
+    }
+}
+
+/** Shown under the buttons once a download has been waiting for a while: says why, and offers a way out. */
+@Composable
+private fun WaitingForNetworkNote(wifiOnly: Boolean, onAnyNetwork: () -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(8_000)
+        show = true
+    }
+    if (!show) return
+    Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp)) {
+        Text(
+            text = if (wifiOnly)
+                "Waiting for an unmetered Wi-Fi connection. Downloads over mobile data or metered Wi-Fi are switched off in Settings."
+            else "Waiting for a connection.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.55f),
+        )
+        if (wifiOnly) {
+            androidx.compose.material3.TextButton(onClick = onAnyNetwork, contentPadding = PaddingValues(0.dp)) {
+                Text("Download over this connection instead", color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            }
         }
     }
 }

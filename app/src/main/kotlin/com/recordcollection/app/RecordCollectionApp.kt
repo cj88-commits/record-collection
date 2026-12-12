@@ -11,6 +11,7 @@ import com.recordcollection.app.data.network.ConnectivityMonitor
 import com.recordcollection.app.data.repository.SyncRepository
 import com.recordcollection.app.ui.initCoilImageLoader
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 
@@ -44,6 +45,10 @@ class RecordCollectionApp : Application() {
         setupTimber()
         val cacheSizeMb = runBlocking { imageCacheConfigStore.cacheSizeLimitMb.first() }
         initCoilImageLoader(this, cacheSizeMb)
+        // Heal any download left "in progress" by a job that is no longer running.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { downloadRepository.reconcileStaleStates() }
+        }
     }
 
     private fun setupTimber() {

@@ -1,7 +1,15 @@
 package com.recordcollection.app.data.download
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.recordcollection.app.RecordCollectionApp
@@ -11,6 +19,9 @@ import com.recordcollection.app.data.datastore.DownloadConfigStore
 import com.recordcollection.app.data.datastore.ServerConfigStore
 import com.recordcollection.app.data.db.entity.DownloadState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import java.io.IOException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -64,6 +75,10 @@ class DownloadWorker(
             return Result.failure(workDataOf(KEY_ERROR to ERROR_STORAGE))
         }
 
+        // Run as a foreground service with a progress notification, so Android doesn't stop a long
+        // album after ten minutes. If Android refuses (app in the background), carry on without.
+        publishProgress(album.title, 0)
+
         val okHttpClient = buildDownloadClient(config.serverUrl)
         val apiClient = SubsonicApiClient(config)
         val downloadDir = File(applicationContext.filesDir, "downloads/$albumId").also { it.mkdirs() }
@@ -105,24 +120,31 @@ class DownloadWorker(
                 val destFile = File(downloadDir, "${song.id}.$ext")
                 val tempFile = File(downloadDir, "${song.id}.tmp")
 
-                val request = Request.Builder().url(streamUrl).build()
-                val response = withContext(Dispatchers.IO) { okHttpClient.newCall(request).execute() }
-
-                if (!response.isSuccessful) {
-                    Timber.tag("[Download]").e("HTTP %d downloading song %s", response.code, song.id)
-                    response.close()
+                // A dropped connection or a server hiccup retries the track a couple of times.
+                val ok = withRetries(MAX_RETRIES) {
+                    val request = Request.Builder().url(streamUrl).build()
+                    val response = withContext(Dispatchers.IO) { okHttpClient.newCall(request).execute() }
+                    if (!response.isSuccessful) {
+                        val code = response.code
+                        response.close()
+                        if (code >= 500) throw IOException("HTTP $code")   // worth retrying
+                        Timber.tag("[Download]").e("HTTP %d downloading song %s", code, song.id)
+                        return@withRetries false                          // e.g. 404: retrying won't help
+                    }
+                    withContext(Dispatchers.IO) {
+                        response.body!!.use { body ->
+                            tempFile.outputStream().use { out ->
+                                body.byteStream().copyTo(out)
+                            }
+                        }
+                        if (!tempFile.renameTo(destFile)) throw IOException("could not move ${tempFile.name} into place")
+                        db.songDao().updateLocalFilePath(song.id, destFile.absolutePath)
+                    }
+                    true
+                }
+                if (!ok) {
                     failCount++
                     continue
-                }
-
-                withContext(Dispatchers.IO) {
-                    response.body!!.use { body ->
-                        tempFile.outputStream().use { out ->
-                            body.byteStream().copyTo(out)
-                        }
-                    }
-                    tempFile.renameTo(destFile)
-                    db.songDao().updateLocalFilePath(song.id, destFile.absolutePath)
                 }
 
                 successCount++
@@ -133,6 +155,7 @@ class DownloadWorker(
                 withContext(Dispatchers.IO) {
                     db.albumDao().updateDownloadState(albumId, DownloadState.DOWNLOADING, progress)
                 }
+                publishProgress(album.title, progress)
 
             } catch (e: Exception) {
                 Timber.tag("[Download]").e(e, "Failed to download song %s", song.id)
@@ -147,7 +170,9 @@ class DownloadWorker(
             else -> DownloadState.PARTIAL
         }
 
-        withContext(Dispatchers.IO) {
+        // NonCancellable: when Android stops the job this coroutine is already cancelled, and without
+        // it the final state was never saved, leaving the record stuck on "downloading".
+        withContext(NonCancellable + Dispatchers.IO) {
             if (finalState == DownloadState.COMPLETE) {
                 db.albumDao().updateDownloadComplete(albumId, finalState, 100, System.currentTimeMillis())
             } else {
@@ -162,6 +187,62 @@ class DownloadWorker(
         )
 
         return if (failCount == 0 && !isStopped) Result.success() else Result.failure()
+    }
+
+    /** Runs [block], retrying [times] more times with a short pause when it throws an IOException. */
+    private suspend fun <T> withRetries(times: Int, block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: IOException) {
+                if (isStopped || attempt >= times) throw e
+                attempt++
+                Timber.tag("[Download]").w(e, "Retrying (%d/%d)", attempt, times)
+                delay(1500L * attempt)
+            }
+        }
+    }
+
+    // ─── Foreground notification ─────────────────────────────────────────────
+
+    private suspend fun publishProgress(title: String, percent: Int) {
+        try {
+            setForeground(foregroundInfo(title, percent))
+        } catch (e: Exception) {
+            // Not allowed to start a foreground service right now; the download still runs.
+            Timber.tag("[Download]").d("No foreground notification: %s", e.javaClass.simpleName)
+        }
+    }
+
+    private fun foregroundInfo(title: String, percent: Int): ForegroundInfo {
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW),
+            )
+        }
+        val open = PendingIntent.getActivity(
+            applicationContext, 0,
+            applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading $title")
+            .setContentText("$percent%")
+            .setProgress(100, percent, false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .build()
+        val id = NOTIFICATION_ID
+        return if (Build.VERSION.SDK_INT >= 29) {
+            ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(id, notification)
+        }
     }
 
     private fun buildDownloadClient(serverUrl: String): OkHttpClient {
@@ -179,5 +260,8 @@ class DownloadWorker(
         const val KEY_ALBUM_ID = "albumId"
         const val KEY_ERROR = "error"
         const val ERROR_STORAGE = "insufficient_storage"
+        private const val CHANNEL_ID = "downloads"
+        private const val NOTIFICATION_ID = 7201
+        private const val MAX_RETRIES = 2
     }
 }

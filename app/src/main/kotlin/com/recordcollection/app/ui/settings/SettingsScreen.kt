@@ -60,6 +60,7 @@ fun SettingsScreen(
     onNavigateUp: (() -> Unit)?,
     onNavigateToServerConfig: () -> Unit,
     onOpenDiagnostics: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -227,6 +228,12 @@ fun SettingsScreen(
                         labelOf = { it.label },
                         onSelect = viewModel::setDownloadBitRate,
                     )
+                }
+                OutlinedButton(
+                    onClick = onOpenDownloads,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Manage downloads")
                 }
                 OutlinedButton(
                     onClick = viewModel::showClearDownloadsDialog,
