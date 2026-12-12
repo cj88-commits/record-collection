@@ -82,7 +82,10 @@ fun SleeveFlip(
     }
 }
 
-/** The back of the sleeve: what the files actually are. Only facts the library knows. */
+/**
+ * The back of the sleeve: what the files actually are. Only facts the library knows, and only
+ * ones the album page doesn't already show (the page has title, artist, year, track count and runtime).
+ */
 @Composable
 fun BackOfSleeve(
     album: AlbumEntity?,
@@ -94,7 +97,7 @@ fun BackOfSleeve(
     val formats = songs.mapNotNull { it.suffix?.takeIf(String::isNotBlank)?.uppercase() }.distinct()
     val rates = songs.mapNotNull { it.bitRate?.takeIf { r -> r > 0 } }
     val discs = songs.map { it.discNumber.coerceAtLeast(1) }.distinct().size
-    val runtime = songs.sumOf { it.duration }
+    val lossless = formats.isNotEmpty() && formats.all { it in setOf("FLAC", "ALAC", "WAV", "AIFF", "AIF", "APE", "WV") }
 
     // Exact size when every track is on the phone; otherwise an estimate from bitrate x time.
     val local = songs.mapNotNull { s -> s.localFilePath?.let(::File)?.takeIf { it.exists() }?.length() }
@@ -113,14 +116,15 @@ fun BackOfSleeve(
 
     val facts = buildList {
         add("Format" to (formats.joinToString(" / ").ifEmpty { "—" }))
-        if (rates.isNotEmpty()) add("Avg bitrate" to "${rates.average().toInt()} kbps")
+        if (formats.isNotEmpty()) add("Quality" to if (lossless) "Lossless" else "Lossy")
+        if (rates.isNotEmpty()) {
+            add("Avg bitrate" to "${rates.average().toInt()} kbps")
+            if (rates.min() != rates.max()) add("Bitrate range" to "${rates.min()}–${rates.max()} kbps")
+        }
         add("Size" to sizeText)
         add("On this phone" to onPhone)
         album?.genre?.takeIf { it.isNotBlank() }?.let { add("Genre" to it) }
-        album?.year?.let { add("Year" to it.toString()) }
         if (discs > 1) add("Discs" to discs.toString())
-        add("Tracks" to songs.size.toString())
-        if (runtime > 0) add("Runtime" to formatRuntime(runtime))
     }
 
     Column(
@@ -138,33 +142,11 @@ fun BackOfSleeve(
             fontWeight = FontWeight.SemiBold,
             color = AppColor.TextTertiary,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         facts.forEach { (k, v) ->
-            Row(Modifier.padding(vertical = 1.5.dp)) {
-                Text(k, fontFamily = mono, fontSize = 11.sp, color = AppColor.TextSecondary, modifier = Modifier.width(104.dp))
-                Text(v, fontFamily = mono, fontSize = 11.sp, color = Color.White, modifier = Modifier.weight(1f))
-            }
-        }
-        if (songs.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
-            Spacer(Modifier.height(10.dp))
-            songs.forEach { s ->
-                Row(
-                    modifier = Modifier.padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("%02d".format(s.trackNumber), fontFamily = mono, fontSize = 10.sp, color = AppColor.TextTertiary)
-                    Text(
-                        s.title, fontSize = 11.sp, color = Color.White, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        listOfNotNull(s.suffix?.uppercase(), s.bitRate?.takeIf { it > 0 }?.let { "$it" }).joinToString(" "),
-                        fontFamily = mono, fontSize = 10.sp, color = AppColor.TextSecondary, maxLines = 1,
-                    )
-                }
+            Row(Modifier.padding(vertical = 3.dp)) {
+                Text(k, fontFamily = mono, fontSize = 12.sp, color = AppColor.TextSecondary, modifier = Modifier.width(112.dp))
+                Text(v, fontFamily = mono, fontSize = 12.sp, color = Color.White, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -175,7 +157,3 @@ private fun formatBytes(bytes: Long): String = when {
     bytes >= 1_000_000L -> "%.0f MB".format(bytes / 1e6)
     else -> "%.0f kB".format(bytes / 1e3)
 }
-
-private fun formatRuntime(seconds: Int): String =
-    if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, (seconds % 3600) / 60, seconds % 60)
-    else "%d:%02d".format(seconds / 60, seconds % 60)

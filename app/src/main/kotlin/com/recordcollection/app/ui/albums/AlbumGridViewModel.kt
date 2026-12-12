@@ -82,7 +82,7 @@ class AlbumGridViewModel(
     val columns: StateFlow<Int> = _columns
 
     private val _viewMode = MutableStateFlow(
-        if (prefs.getString(KEY_MODE, "grid") == "flip") BrowseMode.FLIP else BrowseMode.GRID,
+        if (prefs.getString(KEY_MODE, "flip") == "grid") BrowseMode.GRID else BrowseMode.FLIP,
     )
     val viewMode: StateFlow<BrowseMode> = _viewMode
 

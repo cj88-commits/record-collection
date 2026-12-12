@@ -197,7 +197,7 @@ fun AppNavigation() {
 
             composable(Screen.Random.route) {
                 val vm: RandomViewModel = viewModel(factory = RandomViewModelFactory(context))
-                LaunchedEffect(vm) { randomReselectCallback = vm::shuffle }
+                LaunchedEffect(vm) { randomReselectCallback = vm::pull }
                 RandomScreen(
                     viewModel = vm,
                     onAlbumClick = { albumId, _ ->
