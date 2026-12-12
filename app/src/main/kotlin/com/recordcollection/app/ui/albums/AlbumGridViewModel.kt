@@ -41,8 +41,20 @@ sealed class AlbumGridItem {
 
 // ─── UI state ────────────────────────────────────────────────────────────────
 
+/** Narrowing of the crate. Applies on top of whichever sort order is selected. */
+data class BrowseFilters(
+    val genre: String? = null,
+    val decade: Int? = null,
+    val query: String = "",
+) {
+    val isActive: Boolean get() = genre != null || decade != null || query.isNotBlank()
+}
+
 data class AlbumGridUiState(
     val gridItems: List<AlbumGridItem> = emptyList(),
+    /** Distinct genres and decades in the whole library, for the filter menus. */
+    val genres: List<String> = emptyList(),
+    val decades: List<Int> = emptyList(),
     val syncState: SyncState = SyncState.IDLE,
     val isOnline: Boolean = true,
 ) {
@@ -56,10 +68,30 @@ class AlbumGridViewModel(
     private val syncRepository: SyncRepository,
     private val connectivityMonitor: ConnectivityMonitor,
     private val configStore: ServerConfigStore,
+    private val prefs: android.content.SharedPreferences,
 ) : ViewModel() {
 
     private val _sortOrder = MutableStateFlow(AlbumSortOrder.A_Z)
     val sortOrder: StateFlow<AlbumSortOrder> = _sortOrder
+
+    private val _filters = MutableStateFlow(BrowseFilters())
+    val filters: StateFlow<BrowseFilters> = _filters
+
+    /** Covers across: 2 (large), 3 (default) or 4 (dense). Remembered between visits. */
+    private val _columns = MutableStateFlow(prefs.getInt(KEY_COLUMNS, 3).coerceIn(2, 4))
+    val columns: StateFlow<Int> = _columns
+
+    fun setColumns(n: Int) {
+        val v = n.coerceIn(2, 4)
+        if (v == _columns.value) return
+        _columns.value = v
+        prefs.edit().putInt(KEY_COLUMNS, v).apply()
+    }
+
+    fun setGenre(genre: String?) { _filters.value = _filters.value.copy(genre = genre) }
+    fun setDecade(decade: Int?) { _filters.value = _filters.value.copy(decade = decade) }
+    fun setQuery(query: String) { _filters.value = _filters.value.copy(query = query) }
+    fun clearFilters() { _filters.value = BrowseFilters() }
 
     val uiState: StateFlow<AlbumGridUiState> = combine(
         // Strip downloadProgress before diffing: progress ticks on every chunk written, which
@@ -69,17 +101,21 @@ class AlbumGridViewModel(
             .map { albums -> albums.map { it.copy(downloadProgress = 0) } }
             .distinctUntilChanged(),
         db.recentlyPlayedDao().observeRecent().distinctUntilChanged(),
-        _sortOrder,
+        combine(_sortOrder, _filters) { sort, filters -> sort to filters },
         syncRepository.syncState,
         connectivityMonitor.isOnline,
-    ) { albums, recentlyPlayed, sortOrder, syncState, isOnline ->
+    ) { albums, recentlyPlayed, view, syncState, isOnline ->
+        val (sortOrder, filters) = view
+        val narrowed = applyFilters(albums, filters)
         AlbumGridUiState(
             gridItems = try {
-                buildGridItems(albums, recentlyPlayed, sortOrder)
+                buildGridItems(narrowed, recentlyPlayed, sortOrder)
             } catch (e: Exception) {
                 Timber.tag("[UI]").e(e, "buildGridItems crashed for sort=%s", sortOrder)
                 emptyList()
             },
+            genres = albums.mapNotNull { it.genre?.trim()?.takeIf(String::isNotEmpty) }.distinct().sortedBy { it.lowercase() },
+            decades = albums.mapNotNull { it.year?.let { y -> (y / 10) * 10 } }.distinct().sorted(),
             syncState = syncState,
             isOnline = isOnline,
         )
@@ -139,6 +175,16 @@ class AlbumGridViewModel(
 
     fun getCoverArtUrl(coverArtId: String, size: Int = 300): String? =
         apiClient?.getCoverArtUrl(coverArtId, size)
+
+    private fun applyFilters(albums: List<AlbumEntity>, f: BrowseFilters): List<AlbumEntity> {
+        if (!f.isActive) return albums
+        val q = f.query.trim().lowercase()
+        return albums.filter { a ->
+            (f.genre == null || a.genre?.trim().equals(f.genre, ignoreCase = true)) &&
+                (f.decade == null || (a.year != null && (a.year / 10) * 10 == f.decade)) &&
+                (q.isEmpty() || a.title.lowercase().contains(q) || a.artistName.lowercase().contains(q))
+        }
+    }
 
     private fun buildGridItems(
         albums: List<AlbumEntity>,
@@ -222,6 +268,9 @@ class AlbumGridViewModelFactory(private val context: Context) : ViewModelProvide
             syncRepository = app.syncRepository,
             connectivityMonitor = app.connectivityMonitor,
             configStore = ServerConfigStore(context.applicationContext),
+            prefs = context.applicationContext.getSharedPreferences("browse_prefs", Context.MODE_PRIVATE),
         ) as T
     }
 }
+
+private const val KEY_COLUMNS = "album_grid_columns"

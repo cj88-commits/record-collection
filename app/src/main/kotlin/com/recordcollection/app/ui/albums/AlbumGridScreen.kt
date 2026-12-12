@@ -57,6 +57,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,6 +84,9 @@ fun AlbumGridScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
     val isApiClientReady by viewModel.isApiClientReady.collectAsStateWithLifecycle()
+    val filters by viewModel.filters.collectAsStateWithLifecycle()
+    val columns by viewModel.columns.collectAsStateWithLifecycle()
+    var findOpen by remember { mutableStateOf(false) }
     val isActivelySyncing = state.syncState == SyncState.SYNCING
     val isSyncing = !isApiClientReady || isActivelySyncing || state.syncState == SyncState.IDLE
     val syncFailed = state.syncState == SyncState.ERROR && state.hasAlbums
@@ -105,6 +111,13 @@ fun AlbumGridScreen(
             gridState.scrollToItem(safeIndex, if (safeIndex == index) offset else 0)
         } catch (e: Exception) {
             Timber.tag("[UI]").e(e, "scrollToItem failed: index=%d itemCount=%d", safeIndex, itemCount)
+        }
+    }
+
+    // A narrower crate starts from its first record.
+    LaunchedEffect(filters) {
+        if (state.gridItems.isNotEmpty()) {
+            try { gridState.scrollToItem(0) } catch (_: Exception) {}
         }
     }
 
@@ -251,6 +264,34 @@ fun AlbumGridScreen(
             if (syncFailed) SyncFailedBanner(onRetry = { if (state.isOnline) viewModel.refresh() })
 
             when {
+                // The crate is narrowed so far that nothing matches.
+                !state.hasAlbums && filters.isActive && !isActivelySyncing && isApiClientReady -> {
+                    Column {
+                        SortBar(
+                            sortOrder = sortOrder,
+                            onSortOrderSelected = viewModel::setSortOrder,
+                            jumpToLabel = null,
+                            onJumpToClick = {},
+                            filters = filters,
+                            genres = state.genres,
+                            decades = state.decades,
+                            onGenre = viewModel::setGenre,
+                            onDecade = viewModel::setDecade,
+                            findOpen = findOpen,
+                            onToggleFind = { findOpen = !findOpen },
+                        )
+                        if (findOpen) FindField(filters.query, viewModel::setQuery) { findOpen = false }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("No records match", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge)
+                                TextButton(onClick = { viewModel.clearFilters(); findOpen = false }) {
+                                    Text("Clear filters", color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Filter-specific empty states — shown immediately without spinner
                 !state.hasAlbums && !isActivelySyncing && isApiClientReady &&
                     sortOrder == AlbumSortOrder.RECENTLY_PLAYED -> {
@@ -339,19 +380,36 @@ fun AlbumGridScreen(
                         onSortOrderSelected = viewModel::setSortOrder,
                         jumpToLabel = if (showJumpTo && currentSectionLabel.isNotEmpty()) currentSectionLabel else null,
                         onJumpToClick = { showJumpSheet = true },
+                        filters = filters,
+                        genres = state.genres,
+                        decades = state.decades,
+                        onGenre = viewModel::setGenre,
+                        onDecade = viewModel::setDecade,
+                        findOpen = findOpen,
+                        onToggleFind = { findOpen = !findOpen },
                     )
+                    if (findOpen) FindField(filters.query, viewModel::setQuery) { findOpen = false }
                     PullToRefreshBox(
                         isRefreshing = false,
                         onRefresh = { if (state.isOnline) viewModel.refresh() },
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        val railLabels = remember(sectionHeaderIndices) {
+                            sectionHeaderIndices.entries.sortedBy { it.value }.map { it.key }
+                        }
+                        val hasRail = showJumpTo && railLabels.size > 1
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(3),
-                            contentPadding = PaddingValues(4.dp),
+                            columns = GridCells.Fixed(columns),
+                            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, bottom = 4.dp, end = if (hasRail) 30.dp else 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pinchToChangeDensity(
+                                    onSpread = { viewModel.setColumns(columns - 1) },
+                                    onPinch = { viewModel.setColumns(columns + 1) },
+                                ),
                         ) {
                             // itemsIndexed: header keys combine the label with the flat list index
                             // so that two SectionHeader items with the same label (e.g. two "#"
@@ -406,6 +464,21 @@ fun AlbumGridScreen(
                                 }
                             }
                         }
+                        if (hasRail) {
+                            SectionRail(
+                                labels = railLabels,
+                                current = currentSectionLabel,
+                                onSelect = { label ->
+                                    val target = sectionHeaderIndices[label]
+                                    if (target != null && target < state.gridItems.size) {
+                                        scope.launch {
+                                            try { gridState.scrollToItem(target) } catch (_: Exception) {}
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -421,38 +494,26 @@ private fun SortBar(
     onSortOrderSelected: (AlbumSortOrder) -> Unit,
     jumpToLabel: String?,
     onJumpToClick: () -> Unit,
+    filters: BrowseFilters? = null,
+    genres: List<String> = emptyList(),
+    decades: List<Int> = emptyList(),
+    onGenre: ((String?) -> Unit)? = null,
+    onDecade: ((Int?) -> Unit)? = null,
+    findOpen: Boolean = false,
+    onToggleFind: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .clickable { expanded = true }
-                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = sortOrder.label,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Icon(
-                    Icons.Filled.ArrowDropDown,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            BrowseChip(label = sortOrder.label, dropdown = true, onClick = { expanded = true })
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 AlbumSortOrder.entries.forEach { order ->
                     DropdownMenuItem(
@@ -464,19 +525,30 @@ private fun SortBar(
         }
 
         if (jumpToLabel != null) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .clickable(onClick = onJumpToClick)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = "Jump to: $jumpToLabel",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
+            BrowseChip(label = "Jump to: $jumpToLabel", onClick = onJumpToClick)
+        }
+
+        if (filters != null && onGenre != null && genres.isNotEmpty()) {
+            MenuChip(
+                title = "Genre", selected = filters.genre, options = genres,
+                optionLabel = { it }, allLabel = "All genres", onSelect = onGenre,
+            )
+        }
+        if (filters != null && onDecade != null && decades.isNotEmpty()) {
+            MenuChip(
+                title = "Decade", selected = filters.decade, options = decades,
+                optionLabel = { "${it}s" }, allLabel = "All decades", onSelect = onDecade,
+            )
+        }
+        if (onToggleFind != null) {
+            BrowseChip(
+                label = if (filters?.query?.isNotBlank() == true) "\"${filters.query}\"" else "Find",
+                active = findOpen || filters?.query?.isNotBlank() == true,
+                onClick = onToggleFind,
+                leadingIcon = {
+                    Icon(Icons.Filled.Search, null, tint = if (findOpen || filters?.query?.isNotBlank() == true) Color.Black else Color.White, modifier = Modifier.size(12.dp))
+                },
+            )
         }
     }
 }
