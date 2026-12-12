@@ -130,12 +130,11 @@ fun BackOfSleeve(
     val resolution = resolutionText(depths, rates0)
 
     val facts = buildList {
-        add("Format" to (formats.joinToString(" / ").ifEmpty { "—" }))
+        val fmt = formats.joinToString(" / ").ifEmpty { "—" }
+        add("Format" to if (formats.isNotEmpty()) "$fmt · ${if (lossless) "lossless" else "lossy"}" else fmt)
         if (resolution != null) add("Resolution" to resolution)
-        if (formats.isNotEmpty()) add("Quality" to if (lossless) "Lossless" else "Lossy")
         if (rates.isNotEmpty()) {
-            add("Avg bitrate" to "${rates.average().toInt()} kbps")
-            if (rates.min() != rates.max()) add("Bitrate range" to "${rates.min()}–${rates.max()} kbps")
+            add("Bitrate" to "${rates.average().toInt()} kbps avg")
         }
         add("Size" to sizeText)
         add("On this phone" to onPhone)
@@ -148,8 +147,7 @@ fun BackOfSleeve(
             .clip(RoundedCornerShape(Radius.card))
             .background(Color(0xFF131313))
             .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)), RoundedCornerShape(Radius.card))
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
             "BACK OF SLEEVE",
@@ -158,9 +156,9 @@ fun BackOfSleeve(
             fontWeight = FontWeight.SemiBold,
             color = AppColor.TextTertiary,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         facts.forEach { (k, v) ->
-            Row(Modifier.padding(vertical = 3.dp)) {
+            Row(Modifier.padding(vertical = 2.dp)) {
                 Text(k, fontFamily = mono, fontSize = 12.sp, color = AppColor.TextSecondary, modifier = Modifier.width(112.dp))
                 Text(v, fontFamily = mono, fontSize = 12.sp, color = Color.White, modifier = Modifier.weight(1f))
             }
