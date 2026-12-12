@@ -109,6 +109,9 @@ fun audioBadgeModel(info: AudioPathInfo, nowMs: Long): AudioBadgeModel {
         else -> ""
     }
 
+    // Switched off in Settings while a track is playing: the stream carries on until the next track.
+    val exclusiveOffNote = if (info.exclusiveUsb && !info.exclusiveRequested) " Exclusive mode is switched off; it ends with this track." else ""
+
     val verdict = when (state) {
         BadgeState.BIT_PERFECT -> if (info.androidBitPerfect && !info.exclusiveUsb) "Bit-perfect via Android" else "Bit-perfect"
         BadgeState.EXCLUSIVE -> "Exclusive, not bit-perfect"
@@ -118,13 +121,15 @@ fun audioBadgeModel(info: AudioPathInfo, nowMs: Long): AudioBadgeModel {
     }
 
     val explanation = when (state) {
-        BadgeState.BIT_PERFECT ->
+        BadgeState.BIT_PERFECT -> (
             if (info.androidBitPerfect && !info.exclusiveUsb)
                 "Android's bit-perfect route is active: the mixer does not resample or change the audio on its way to your DAC. Set the volume on the DAC."
             else "Audio reaches your DAC exactly as stored. Android's mixer is bypassed."
-        BadgeState.EXCLUSIVE -> exclusiveWhy
+            ) + exclusiveOffNote
+        BadgeState.EXCLUSIVE -> (exclusiveWhy + exclusiveOffNote).trim()
         BadgeState.ANDROID_AUDIO ->
             if (info.usbDac == null) "No USB DAC is connected. Android's mixer handles the audio."
+            else if (info.exclusiveRequested) "Exclusive mode starts with the next track."
             else "Exclusive mode is off. Android's mixer may resample the audio or change its bit depth."
         BadgeState.FALLBACK -> info.fallbackReason.orEmpty()
         BadgeState.RECONNECTING -> "The USB stream stopped. Restarting it now."
@@ -147,7 +152,7 @@ fun audioBadgeModel(info: AudioPathInfo, nowMs: Long): AudioBadgeModel {
                     else -> SignalStep("Volume", "Phone volume $pct% · applied in software", StepTone.WARN)
                 },
             )
-            add(SignalStep("Output", "Exclusive USB · $dacName\n${khz(info.sourceSampleRate)} · 24-bit", StepTone.OK))
+            add(SignalStep("Output", "Exclusive USB · $dacName\n${khz(info.sourceSampleRate)} · ${info.wireBits}-bit", StepTone.OK))
         } else {
             add(SignalStep("Decoder", info.trackEncoding ?: bits ?: "—", StepTone.NEUTRAL))
             add(SignalStep("Volume", "Android system volume", StepTone.NEUTRAL))

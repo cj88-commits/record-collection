@@ -147,13 +147,14 @@ fun AudioOutputSection(
             }
 
             // ── Android's own bit-perfect route (Android 14+) ─────────────────
-            if (android.os.Build.VERSION.SDK_INT >= 34) {
+            val needsAndroidRoute = caps?.let { !it.usable } == true
+            if (android.os.Build.VERSION.SDK_INT >= 34 && (needsAndroidRoute || androidBitPerfect)) {
                 Divider()
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                         Text("Bit-perfect via Android (experimental)", fontSize = 14.sp, color = Color.White)
                         Text(
-                            "For DACs exclusive mode can't drive, such as USB Audio Class 2. Asks Android to pass audio " +
+                            "Exclusive mode can't drive this DAC. Asks Android to pass audio " +
                                 "to the DAC without mixing or resampling. It only applies when Android and the DAC agree on the format.",
                             fontSize = 12.sp, color = AppColor.TextSecondary, lineHeight = 17.sp,
                         )

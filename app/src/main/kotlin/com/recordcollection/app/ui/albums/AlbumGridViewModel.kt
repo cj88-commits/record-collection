@@ -102,8 +102,9 @@ class AlbumGridViewModel(
 
     fun setOnPhoneOnly(value: Boolean?) { _onPhoneOverride.value = value }
 
+    // Kept for the life of the process, so the crate stays narrowed when you visit Settings or a record and come back.
     private val _filters = MutableStateFlow(
-        BrowseFilters(kind = runCatching { ReleaseKind.valueOf(prefs.getString(KEY_KIND, null) ?: "") }.getOrDefault(ReleaseKind.ALL)),
+        BrowseSession.filters.copy(kind = runCatching { ReleaseKind.valueOf(prefs.getString(KEY_KIND, null) ?: "") }.getOrDefault(ReleaseKind.ALL)),
     )
     val filters: StateFlow<BrowseFilters> = _filters
 
@@ -185,6 +186,7 @@ class AlbumGridViewModel(
     val isApiClientReady: StateFlow<Boolean> = _isApiClientReady.asStateFlow()
 
     init {
+        viewModelScope.launch { _filters.collect { BrowseSession.filters = it } }
         viewModelScope.launch {
             // A change of connectivity hands control back to the automatic behaviour.
             connectivityMonitor.isOnline.drop(1).collect { _onPhoneOverride.value = null }
@@ -308,6 +310,11 @@ class AlbumGridViewModel(
                 .sortedBy { sortKey(it.title) }
                 .map { AlbumGridItem.Album(it) }
     }
+}
+
+/** Process-wide memory of how the crate is narrowed. */
+object BrowseSession {
+    @Volatile var filters: BrowseFilters = BrowseFilters()
 }
 
 class AlbumGridViewModelFactory(private val context: Context) : ViewModelProvider.Factory {

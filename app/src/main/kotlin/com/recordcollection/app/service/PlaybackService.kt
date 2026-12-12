@@ -118,6 +118,14 @@ class PlaybackService : MediaSessionService() {
         usbEventReceiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
                 com.recordcollection.app.usb.UsbLog.log("USB event: ${intent.action?.substringAfterLast('.')}")
+                // Access was just granted: the "allow USB access" note is no longer true.
+                if (intent.action == "com.recordcollection.app.USB_PERMISSION" &&
+                    intent.getBooleanExtra(android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                ) {
+                    AudioPathMonitor.update { i ->
+                        if (i.fallbackReason?.startsWith("Allow USB") == true) i.copy(fallbackReason = null) else i
+                    }
+                }
                 // The DAC was pulled while it was our output: stop rather than carry on out of the phone
                 // speaker. (Exclusive mode bypasses Android's audio routing, so the usual "becoming noisy"
                 // pause never fires for it.)
@@ -132,6 +140,7 @@ class PlaybackService : MediaSessionService() {
             val f = IntentFilter().apply {
                 addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED)
                 addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED)
+                addAction("com.recordcollection.app.USB_PERMISSION")
             }
             if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(it, f, Context.RECEIVER_EXPORTED) else registerReceiver(it, f)
         }

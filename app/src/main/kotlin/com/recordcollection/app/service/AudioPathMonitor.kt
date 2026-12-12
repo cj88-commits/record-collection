@@ -72,6 +72,8 @@ data class AudioPathInfo(
     val fallbackReason: String? = null,
     /** Android's own bit-perfect mixer route to the DAC is set up for the current track. */
     val androidBitPerfect: Boolean = false,
+    /** Bits per sample on the USB wire while exclusive output is active. */
+    val wireBits: Int = 24,
 ) {
     val hasData get() = sourceMime != null || trackSampleRate > 0 || usbDac != null
 }

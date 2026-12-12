@@ -88,7 +88,7 @@ fun AlbumGridScreen(
     val isApiClientReady by viewModel.isApiClientReady.collectAsStateWithLifecycle()
     val filters by viewModel.filters.collectAsStateWithLifecycle()
     val columns by viewModel.columns.collectAsStateWithLifecycle()
-    var findOpen by remember { mutableStateOf(false) }
+    var findOpen by remember { mutableStateOf(filters.query.isNotBlank()) }
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     var flipIndex by remember { mutableIntStateOf(0) }
     var flipJumpTo by remember { mutableIntStateOf(0) }
@@ -617,6 +617,23 @@ private fun SortBar(
             }
         }
 
+        if (onToggleFind != null) {
+            BrowseChip(
+                label = if (filters?.query?.isNotBlank() == true) "\"${filters.query}\"" else "Find",
+                active = findOpen || filters?.query?.isNotBlank() == true,
+                onClick = onToggleFind,
+                leadingIcon = {
+                    Icon(Icons.Filled.Search, null, tint = if (findOpen || filters?.query?.isNotBlank() == true) Color.Black else Color.White, modifier = Modifier.size(12.dp))
+                },
+            )
+        }
+        if (filters != null && onKind != null) {
+            BrowseChip(
+                label = filters.kind.label,
+                active = filters.kind != ReleaseKind.ALL,
+                onClick = { onKind(filters.kind.next()) },
+            )
+        }
         if (onToggleOnPhone != null) {
             BrowseChip(label = "On this phone", active = onPhoneOnly, onClick = onToggleOnPhone)
         }
@@ -635,23 +652,6 @@ private fun SortBar(
             MenuChip(
                 title = "Decade", selected = filters.decade, options = decades,
                 optionLabel = { "${it}s" }, allLabel = "All decades", onSelect = onDecade,
-            )
-        }
-        if (filters != null && onKind != null) {
-            BrowseChip(
-                label = filters.kind.label,
-                active = filters.kind != ReleaseKind.ALL,
-                onClick = { onKind(filters.kind.next()) },
-            )
-        }
-        if (onToggleFind != null) {
-            BrowseChip(
-                label = if (filters?.query?.isNotBlank() == true) "\"${filters.query}\"" else "Find",
-                active = findOpen || filters?.query?.isNotBlank() == true,
-                onClick = onToggleFind,
-                leadingIcon = {
-                    Icon(Icons.Filled.Search, null, tint = if (findOpen || filters?.query?.isNotBlank() == true) Color.Black else Color.White, modifier = Modifier.size(12.dp))
-                },
             )
         }
     }

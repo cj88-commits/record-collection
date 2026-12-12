@@ -229,12 +229,18 @@ class ExclusiveUsbAudioSink(
                     return
                 }
             }
+            val continuing = same && usbActive && out.isStreaming
             usbActive = true
             clearAndroidBitPerfect()
-            UsbLog.log("sink: EXCLUSIVE active")
+            UsbLog.log(if (continuing) "sink: EXCLUSIVE continues (gapless, same format)" else "sink: EXCLUSIVE active")
             inEncoding = inputFormat.pcmEncoding
             rate = inputFormat.sampleRate
-            resetStreamState()
+            if (continuing) {
+                // Next track in the same format: keep what is already queued so the end of the previous
+                // track plays out, and just restart the position timeline at the next buffer.
+                needsTimeline = true
+                inputEnded = false
+            } else resetStreamState()
             publish(inputFormat, null)
             AudioPathMonitor.update { it.copy(fallbackReason = null) }
         } else {
@@ -265,6 +271,7 @@ class ExclusiveUsbAudioSink(
         AudioPathMonitor.update {
             it.copy(
                 exclusiveUsb = format != null,
+                wireBits = wireBits,
                 exclusiveInfo = when {
                     format != null -> "${format.sampleRate / 1000.0} kHz, $wireBits-bit wire, input ${AudioPathMonitor.encodingName(format.pcmEncoding)}"
                     error != null -> "fallback: $error"
