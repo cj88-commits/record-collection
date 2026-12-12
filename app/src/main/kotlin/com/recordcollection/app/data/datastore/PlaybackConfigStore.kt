@@ -19,6 +19,7 @@ class PlaybackConfigStore(private val context: Context) {
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val SCROBBLING_ENABLED = booleanPreferencesKey("scrobbling_enabled")
         val EXCLUSIVE_USB_ENABLED = booleanPreferencesKey("exclusive_usb_enabled")
+        val FIXED_VOLUME = booleanPreferencesKey("exclusive_fixed_volume")
     }
 
     val replayGainEnabled: Flow<Boolean> = context.playbackConfigDataStore.data.map { prefs ->
@@ -31,6 +32,18 @@ class PlaybackConfigStore(private val context: Context) {
 
     val exclusiveUsbEnabled: Flow<Boolean> = context.playbackConfigDataStore.data.map { prefs ->
         prefs[Keys.EXCLUSIVE_USB_ENABLED] ?: false
+    }
+
+    /** Exclusive mode ignores the phone's media volume and sends samples at 100%. */
+    val fixedVolume: Flow<Boolean> = context.playbackConfigDataStore.data.map { prefs ->
+        prefs[Keys.FIXED_VOLUME] ?: false
+    }
+
+    suspend fun setFixedVolume(fixed: Boolean) {
+        Timber.tag("[DB]").d("Setting fixedVolume=%b", fixed)
+        context.playbackConfigDataStore.edit { prefs ->
+            prefs[Keys.FIXED_VOLUME] = fixed
+        }
     }
 
     suspend fun setExclusiveUsbEnabled(enabled: Boolean) {

@@ -57,6 +57,20 @@ data class AudioPathInfo(
     /** True while PCM goes straight to the USB DAC through the exclusive driver. */
     val exclusiveUsb: Boolean = false,
     val exclusiveInfo: String? = null,
+    /** The user has switched exclusive mode on in Settings (whether or not this track can use it). */
+    val exclusiveRequested: Boolean = false,
+    /** Volume is fixed at 100% regardless of the phone's media volume. */
+    val fixedVolume: Boolean = false,
+    /** Software gain applied in exclusive mode (1.0 = samples untouched). */
+    val gain: Float = 1f,
+    /** Phone media volume, 0-100, for display. */
+    val phoneVolumePct: Int = 100,
+    /** The USB stream died and is being restarted. */
+    val reconnecting: Boolean = false,
+    /** elapsedRealtime of the last audible glitch (underrun mid-playback); 0 = none. */
+    val lastGlitchAtMs: Long = 0L,
+    /** Plain-language reason the current track isn't using exclusive mode, if exclusive is requested. */
+    val fallbackReason: String? = null,
 ) {
     val hasData get() = sourceMime != null || trackSampleRate > 0 || usbDac != null
 }

@@ -19,6 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.recordcollection.app.ui.settings.AudioDiagnosticsScreen
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -77,6 +80,10 @@ fun AppNavigation() {
     // Callback updated by the Random composable; invoked when the tab is re-tapped
     var randomReselectCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
 
+    // One-time offer to switch exclusive mode on when a DAC is plugged in.
+    val snackbarHostState = remember { SnackbarHostState() }
+    DacConnectedPrompt(snackbarHostState)
+
     // Single PlaybackViewModel shared across the whole nav graph
     val playbackViewModel: PlaybackViewModel = viewModel(
         factory = PlaybackViewModelFactory(context),
@@ -86,6 +93,7 @@ fun AppNavigation() {
 
     Scaffold(
         containerColor = DarkBackground,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             Column {
                 MiniPlayer(
@@ -132,6 +140,7 @@ fun AppNavigation() {
                 SettingsScreen(
                     viewModel = vm,
                     onNavigateUp = if (isFirstLaunch) null else ({ navController.navigateUp() }),
+                    onOpenDiagnostics = { navController.navigate(Screen.AudioDiagnostics.route) },
                     onNavigateToServerConfig = {
                         navController.navigate(Screen.ServerConfig.createRoute(isFirstLaunch))
                     },
@@ -238,6 +247,9 @@ fun AppNavigation() {
                 )
             }
 
+            composable(Screen.AudioDiagnostics.route) {
+                AudioDiagnosticsScreen(onNavigateUp = { navController.navigateUp() })
+            }
             composable(Screen.NowPlaying.route) {
                 NowPlayingScreen(
                     playbackViewModel = playbackViewModel,
@@ -251,6 +263,7 @@ fun AppNavigation() {
                         navController.popBackStack()
                         navController.navigate(Screen.AlbumDetail.createRoute(albumId))
                     },
+                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                 )
             }
         }
@@ -335,5 +348,35 @@ private fun AppBottomBar(
                 indicatorColor = Color.Transparent,
             ),
         )
+    }
+}
+
+// ─── DAC connected prompt ─────────────────────────────────────────────────────
+
+/**
+ * When a USB DAC appears while exclusive mode is off, offers to turn it on. Asked once per
+ * connection; "Not now" is remembered until the DAC is unplugged.
+ */
+@Composable
+private fun DacConnectedPrompt(snackbarHostState: SnackbarHostState) {
+    val context = LocalContext.current
+    val app = context.applicationContext as com.recordcollection.app.RecordCollectionApp
+    val info by com.recordcollection.app.service.AudioPathMonitor.info.collectAsStateWithLifecycle()
+    val dacName = info.usbDac?.name
+    var askedFor by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(dacName, info.exclusiveRequested) {
+        if (dacName == null) { askedFor = null; return@LaunchedEffect }
+        if (info.exclusiveRequested || askedFor == dacName) return@LaunchedEffect
+        askedFor = dacName
+        val result = snackbarHostState.showSnackbar(
+            message = "$dacName connected. Use exclusive mode for bit-perfect playback?",
+            actionLabel = "Turn on",
+            duration = androidx.compose.material3.SnackbarDuration.Long,
+        )
+        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+            com.recordcollection.app.usb.UsbDacProbe.requestPermissionOnly(context)
+            app.playbackConfigStore.setExclusiveUsbEnabled(true)
+        }
     }
 }

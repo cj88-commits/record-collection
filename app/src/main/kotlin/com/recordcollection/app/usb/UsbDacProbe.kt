@@ -27,6 +27,17 @@ object UsbDacProbe {
     private val _report = MutableStateFlow<String?>(null)
     val report: StateFlow<String?> = _report.asStateFlow()
 
+    enum class DacAccess { NO_DEVICE, NEEDS_ACCESS, GRANTED }
+
+    /** Cheap check (no device I/O): is a USB audio device attached, and may we use it? */
+    fun dacAccess(context: Context): DacAccess {
+        val usb = context.applicationContext.getSystemService(Context.USB_SERVICE) as UsbManager
+        val device = usb.deviceList.values.firstOrNull { d ->
+            (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO }
+        } ?: return DacAccess.NO_DEVICE
+        return if (usb.hasPermission(device)) DacAccess.GRANTED else DacAccess.NEEDS_ACCESS
+    }
+
     /** Asks for USB permission to the DAC if it doesn't have it yet (no probing). */
     fun requestPermissionOnly(context: Context) {
         val app = context.applicationContext

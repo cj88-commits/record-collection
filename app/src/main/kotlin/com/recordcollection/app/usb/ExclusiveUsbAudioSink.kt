@@ -30,6 +30,9 @@ class ExclusiveUsbAudioSink(
     private val isEnabled: () -> Boolean,
 ) : ForwardingAudioSink(fallback) {
 
+    /** Set by the service: true = ignore the phone volume and send at 100%. */
+    var fixedVolumeProvider: () -> Boolean = { false }
+
     private val out = UsbAudioOutput()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -45,8 +48,15 @@ class ExclusiveUsbAudioSink(
         gainCheckedAt = now
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val idx = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val sys = if (idx <= 0) 0.0 else Math.pow(10.0, (idx.toDouble() / max - 1.0) * 50.0 / 20.0)
+        val sys = if (fixedVolumeProvider()) 1.0
+            else if (idx <= 0) 0.0 else Math.pow(10.0, (idx.toDouble() / max - 1.0) * 50.0 / 20.0)
         gain = sys * playerVolume
+        val pct = Math.round(idx * 100f / max)
+        val g = gain.toFloat()
+        val cur = AudioPathMonitor.info.value
+        if (cur.gain != g || cur.phoneVolumePct != pct) {
+            AudioPathMonitor.update { it.copy(gain = g, phoneVolumePct = pct) }
+        }
     }
     private var usbActive = false
 
@@ -69,18 +79,27 @@ class ExclusiveUsbAudioSink(
 
     private var lastReason: String? = null
     private var lastPermissionRequest = -60_000L
-    private fun why(reason: String): Boolean {
+    /** Plain-language reason shown in the UI when exclusive mode is on but this track can't use it. */
+    private var lastHuman: String? = null
+
+    private fun why(reason: String, human: String? = null): Boolean {
+        if (human != null) lastHuman = human
         if (reason != lastReason) { lastReason = reason; UsbLog.log("sink: not exclusive — $reason") }
         return false
     }
 
+    private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(hz / 1000.0)} kHz"
+    private fun dacName() = AudioPathMonitor.info.value.usbDac?.name ?: "your DAC"
+
     private fun usbCandidate(format: Format): Boolean {
         if (!isEnabled()) return why("setting is off")
         if (format.sampleMimeType != MimeTypes.AUDIO_RAW) return why("format not PCM (${format.sampleMimeType})")
-        if (format.channelCount != 2) return why("${format.channelCount} channels")
+        if (format.channelCount != 2) return why("${format.channelCount} channels",
+            "Exclusive mode needs stereo audio (this track has ${format.channelCount} channels). Playing through Android.")
         when (format.pcmEncoding) {
             C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> {}
-            else -> return why("unsupported PCM encoding ${format.pcmEncoding}")
+            else -> return why("unsupported PCM encoding ${format.pcmEncoding}",
+                "This audio format can't be sent in exclusive mode. Playing through Android.")
         }
         val rates = UsbAudioOutput.supportedRates24(context)
         if (rates.isEmpty()) {
@@ -90,10 +109,13 @@ class ExclusiveUsbAudioSink(
                 UsbLog.log("requesting USB permission for the DAC")
                 UsbDacProbe.requestPermissionOnly(context)
             }
-            return why("no DAC / no USB permission / not UAC1 — accept the USB prompt, then start the next track")
+            return why("no DAC / no USB permission / not UAC1 — accept the USB prompt, then start the next track",
+                "Allow USB access so the app can send audio straight to the DAC.")
         }
-        if (format.sampleRate !in rates) return why("rate ${format.sampleRate} not in $rates")
+        if (format.sampleRate !in rates) return why("rate ${format.sampleRate} not in $rates",
+            "${khz(format.sampleRate)} isn't supported by ${dacName()} (it supports ${rates.sorted().joinToString(", ") { khz(it) }}). Playing through Android, which may resample it.")
         lastReason = null
+        lastHuman = null
         return true
     }
 
@@ -114,7 +136,9 @@ class ExclusiveUsbAudioSink(
                 val err = out.open(context, inputFormat.sampleRate, 24, 2, startPaused = !playing)
                 if (err != null) {
                     Timber.tag("[UsbDac]").w("Exclusive open failed (%s) — falling back to normal output", err)
+                    lastHuman = "Couldn't start exclusive output on ${dacName()} ($err). Playing through Android."
                     publish(null, err)
+                    AudioPathMonitor.update { it.copy(fallbackReason = lastHuman) }
                     usbActive = false
                     super.configure(inputFormat, specifiedBufferSize, outputChannels)
                     syncNormalPlayState()
@@ -127,6 +151,7 @@ class ExclusiveUsbAudioSink(
             rate = inputFormat.sampleRate
             resetStreamState()
             publish(inputFormat, null)
+            AudioPathMonitor.update { it.copy(fallbackReason = null) }
         } else {
             UsbLog.log("sink: using normal Android output")
             val wasUsb = usbActive || out.isStreaming
@@ -134,6 +159,8 @@ class ExclusiveUsbAudioSink(
             usbActive = false
             super.configure(inputFormat, specifiedBufferSize, outputChannels)
             if (wasUsb) syncNormalPlayState()
+            val reason = if (isEnabled()) lastHuman else null
+            AudioPathMonitor.update { it.copy(fallbackReason = reason) }
         }
     }
 
@@ -163,6 +190,7 @@ class ExclusiveUsbAudioSink(
 
     private fun resetStreamState() {
         exitLogged = false; lastErrno = 0; lastUnderruns = 0
+        streamStartedAt = SystemClock.elapsedRealtime()
         queue.clear(); headOffset = 0; queuedBytes = 0
         queuedFramesTotal = out.flush(); playedBase = queuedFramesTotal
         startMediaTimeUs = C.TIME_UNSET; needsTimeline = true; inputEnded = false
@@ -205,6 +233,7 @@ class ExclusiveUsbAudioSink(
     private var lastErrno = 0L
     private var lastUnderruns = 0L
     private var exitLogged = false
+    private var streamStartedAt = 0L
 
     private fun checkHealth() {
         val now = SystemClock.elapsedRealtime()
@@ -212,7 +241,12 @@ class ExclusiveUsbAudioSink(
         lastHealthCheck = now
         val st = out.stats()
         if (st[2] != lastErrno) { lastErrno = st[2]; UsbLog.log("native errno=${st[2]}") }
-        if (st[0] != lastUnderruns) { UsbLog.log("underruns now ${st[0]}"); lastUnderruns = st[0] }
+        if (st[0] != lastUnderruns) {
+            UsbLog.log("underruns now ${st[0]}")
+            lastUnderruns = st[0]
+            // Refill gaps right after a start or seek are expected; later ones are real glitches.
+            if (now - streamStartedAt > 2000) AudioPathMonitor.update { it.copy(lastGlitchAtMs = now) }
+        }
         if (st[6] == 1L && !exitLogged) {
             exitLogged = true
             UsbLog.log("native worker STOPPED (errno ${st[2]})")
@@ -229,6 +263,7 @@ class ExclusiveUsbAudioSink(
         if (now - lastRecovery < 2000) return
         lastRecovery = now
         UsbLog.log("recovering stream…")
+        AudioPathMonitor.update { it.copy(reconnecting = true) }
         val r = rate
         closeUsb()
         val err = out.open(context, r, 24, 2, startPaused = !playing)
@@ -236,9 +271,13 @@ class ExclusiveUsbAudioSink(
             usbActive = true
             resetStreamState()
             UsbLog.log("recovered")
+            AudioPathMonitor.update { it.copy(reconnecting = false) }
         } else {
             UsbLog.log("recovery failed: $err")
             publish(null, "stream lost: $err")
+            AudioPathMonitor.update {
+                it.copy(reconnecting = false, fallbackReason = "The USB stream to ${dacName()} was lost ($err).")
+            }
         }
     }
 

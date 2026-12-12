@@ -59,6 +59,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onNavigateUp: (() -> Unit)?,
     onNavigateToServerConfig: () -> Unit,
+    onOpenDiagnostics: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -233,6 +234,15 @@ fun SettingsScreen(
             // PLAYBACK
             // ═══════════════════════════════════════════════════
             SectionDivider()
+            AudioOutputSection(
+                exclusiveEnabled = state.exclusiveUsbEnabled,
+                fixedVolume = state.fixedVolume,
+                onExclusiveChange = viewModel::setExclusiveUsbEnabled,
+                onFixedVolumeChange = viewModel::setFixedVolume,
+                onOpenDiagnostics = onOpenDiagnostics,
+            )
+
+            SectionDivider()
             SectionHeader("PLAYBACK")
 
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -240,18 +250,6 @@ fun SettingsScreen(
                     label = "Album ReplayGain normalisation",
                     checked = state.replayGainEnabled,
                     onCheckedChange = viewModel::setReplayGainEnabled,
-                )
-                val usbContext = androidx.compose.ui.platform.LocalContext.current
-                SwitchRow(
-                    label = "Exclusive USB audio (experimental)",
-                    description = "Send audio straight to a USB DAC, bypassing Android's mixer. " +
-                        "Supports 44.1/48/96 kHz up to 24-bit. Phone volume keys control the level (full volume = bit-exact). " +
-                        "Use the diagnostics on Now Playing to grant USB access first.",
-                    checked = state.exclusiveUsbEnabled,
-                    onCheckedChange = { on ->
-                        if (on) com.recordcollection.app.usb.UsbDacProbe.requestPermissionOnly(usbContext)
-                        viewModel.setExclusiveUsbEnabled(on)
-                    },
                 )
             }
 

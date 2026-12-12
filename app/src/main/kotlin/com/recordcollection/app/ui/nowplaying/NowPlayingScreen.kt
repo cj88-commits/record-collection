@@ -51,6 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.produceState
+import android.os.SystemClock
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -81,12 +84,20 @@ fun NowPlayingScreen(
     onNavigateUp: () -> Unit,
     onNavigateToArtist: (artistId: String) -> Unit,
     onNavigateToAlbum: (albumId: String) -> Unit,
+    onNavigateToSettings: () -> Unit = {},
 ) {
     val state by playbackViewModel.state.collectAsStateWithLifecycle()
     val currentSongStarred by playbackViewModel.currentSongStarred.collectAsStateWithLifecycle()
     val qualityBadge by playbackViewModel.qualityBadge.collectAsStateWithLifecycle()
     val audioPath by com.recordcollection.app.service.AudioPathMonitor.info.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // The badge decides what the player may claim; the clock tick lets a recent glitch expire.
+    val nowMs by produceState(initialValue = SystemClock.elapsedRealtime()) {
+        while (true) { delay(1000); value = SystemClock.elapsedRealtime() }
+    }
+    val badge = remember(audioPath, nowMs) { audioBadgeModel(audioPath, nowMs) }
+    var showSignalSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         playbackViewModel.snackbarEvent.collect { message ->
@@ -120,7 +131,9 @@ fun NowPlayingScreen(
                     }
                 },
                 actions = {
-                    if (qualityBadge.isNotEmpty()) {
+                    if (badge.show) {
+                        AudioBadgePill(badge, onClick = { showSignalSheet = true })
+                    } else if (qualityBadge.isNotEmpty()) {
                         Text(
                             text = qualityBadge,
                             style = MaterialTheme.typography.labelSmall,
@@ -159,7 +172,10 @@ fun NowPlayingScreen(
                 )
             }
 
-            SignalPathView(info = audioPath)
+            if (badge.show) {
+                SignalLine(badge.signalLine, onClick = { showSignalSheet = true })
+                badge.hint?.let { AudioHint(it) }
+            }
 
             // Controls: fixed height, never scrollable
             NowPlayingControls(
@@ -173,6 +189,14 @@ fun NowPlayingScreen(
                 onAlbumClick = { if (state.albumId.isNotEmpty()) onNavigateToAlbum(state.albumId) },
                 onArtistClick = { if (state.artistId.isNotEmpty()) onNavigateToArtist(state.artistId) },
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (showSignalSheet) {
+            SignalPathSheet(
+                model = badge,
+                onDismiss = { showSignalSheet = false },
+                onOpenSettings = onNavigateToSettings,
             )
         }
 

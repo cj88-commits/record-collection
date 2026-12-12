@@ -99,6 +99,7 @@ data class SettingsUiState(
     // Playback
     val replayGainEnabled: Boolean = false,
     val exclusiveUsbEnabled: Boolean = false,
+    val fixedVolume: Boolean = false,
     val scrobblingEnabled: Boolean = false,
     // Image cache
     val imageCacheSizeLimit: ImageCacheSizeLimit = ImageCacheSizeLimit.MB_1024,
@@ -172,6 +173,11 @@ class SettingsViewModel(
             launch {
                 playbackStore.replayGainEnabled.collect { enabled ->
                     _uiState.update { it.copy(replayGainEnabled = enabled) }
+                }
+            }
+            launch {
+                playbackStore.fixedVolume.collect { fixed ->
+                    _uiState.update { it.copy(fixedVolume = fixed) }
                 }
             }
             launch {
@@ -362,6 +368,11 @@ class SettingsViewModel(
             playbackStore.setReplayGainEnabled(enabled)
             Timber.tag("[DB]").d("replayGainEnabled=%b", enabled)
         }
+    }
+
+    fun setFixedVolume(fixed: Boolean) {
+        _uiState.update { it.copy(fixedVolume = fixed) }
+        viewModelScope.launch { playbackStore.setFixedVolume(fixed) }
     }
 
     fun setExclusiveUsbEnabled(enabled: Boolean) {
