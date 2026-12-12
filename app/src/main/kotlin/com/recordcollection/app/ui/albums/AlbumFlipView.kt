@@ -150,14 +150,11 @@ fun AlbumFlipView(
                 modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
+                com.recordcollection.app.ui.common.FitTitle(
                     text = current.title,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     text = current.artistName,

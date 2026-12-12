@@ -152,15 +152,11 @@ fun RandomScreen(
                             }
                         }
                     }
-                    Text(
+                    com.recordcollection.app.ui.common.FitTitle(
                         text = album.title,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 24.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                     )
                     Text(
                         text = album.artistName,

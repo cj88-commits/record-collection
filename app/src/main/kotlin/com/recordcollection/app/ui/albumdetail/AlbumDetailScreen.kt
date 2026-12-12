@@ -297,20 +297,6 @@ fun AlbumDetailScreen(
                                             .clip(RoundedCornerShape(Radius.card)),
                                         isOnline = isOnline,
                                     )
-                                    // Says the cover turns over.
-                                    Row(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(8.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(Color.Black.copy(alpha = 0.6f))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(Icons.Filled.Autorenew, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                        Text("Back of sleeve", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                    }
                                 }
                             },
                             back = {

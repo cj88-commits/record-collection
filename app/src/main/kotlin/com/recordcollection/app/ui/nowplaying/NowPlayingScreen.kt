@@ -172,11 +172,6 @@ fun NowPlayingScreen(
                 )
             }
 
-            if (badge.show) {
-                SignalLine(badge.signalLine, onClick = { showSignalSheet = true })
-                badge.hint?.let { AudioHint(it) }
-            }
-
             // Controls: fixed height, never scrollable
             NowPlayingControls(
                 state = state,
