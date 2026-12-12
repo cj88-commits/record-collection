@@ -201,17 +201,25 @@ fun SectionRail(
                     )
                 }
                 .pointerInput(labels) { detectTapGestures { pick(it.y); dragging = null } },
-            verticalArrangement = Arrangement.SpaceEvenly,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Every label gets an exactly equal slice of the height, the same slice the tap maths in
+            // pick() uses. (Plain Text slots are 24sp tall whatever the font size, so 27 letters
+            // overflowed the screen and taps landed on the wrong letter.)
             labels.forEach { label ->
-                Text(
-                    text = railLabel(label),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = if (label == current) FontWeight.Bold else FontWeight.Normal,
-                    color = if (label == current) Color.White else AppColor.TextTertiary,
-                )
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = railLabel(label),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = if (label == current) FontWeight.Bold else FontWeight.Normal,
+                        color = if (label == current) Color.White else AppColor.TextTertiary,
+                    )
+                }
             }
         }
         dragging?.let { label ->
