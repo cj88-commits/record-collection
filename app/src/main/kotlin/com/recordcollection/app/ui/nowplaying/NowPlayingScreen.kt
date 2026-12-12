@@ -81,6 +81,7 @@ fun NowPlayingScreen(
     val state by playbackViewModel.state.collectAsStateWithLifecycle()
     val currentSongStarred by playbackViewModel.currentSongStarred.collectAsStateWithLifecycle()
     val qualityBadge by playbackViewModel.qualityBadge.collectAsStateWithLifecycle()
+    val audioPath by com.recordcollection.app.service.AudioPathMonitor.info.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -153,6 +154,8 @@ fun NowPlayingScreen(
                         .clip(RoundedCornerShape(12.dp)),
                 )
             }
+
+            SignalPathView(info = audioPath)
 
             // Controls: fixed height, never scrollable
             NowPlayingControls(

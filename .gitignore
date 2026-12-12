@@ -34,3 +34,6 @@ google-services.json
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Native (CMake) build output
+.cxx/

@@ -1,0 +1,359 @@
+package com.recordcollection.app.usb
+
+import android.content.Context
+import android.media.AudioManager
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import com.recordcollection.app.service.AudioPathMonitor
+import timber.log.Timber
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * An [AudioSink] that sends PCM straight to a USB DAC (bypassing Android's mixer) when exclusive
+ * mode is enabled and the DAC supports the stream; otherwise it behaves exactly like [fallback].
+ *
+ * Wire format is always 24-bit stereo: float / 24-bit / 16-bit (shifted left 8) input is
+ * value-preserving, so lossless for 16- and 24-bit sources.
+ */
+@OptIn(UnstableApi::class)
+class ExclusiveUsbAudioSink(
+    private val context: Context,
+    fallback: AudioSink,
+    private val isEnabled: () -> Boolean,
+) : ForwardingAudioSink(fallback) {
+
+    private val out = UsbAudioOutput()
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    // Software volume: follows the phone's media volume (so the volume keys work) times the
+    // player volume. Exactly 1.0 at max volume, where samples pass through bit-exact.
+    private var playerVolume = 1f
+    private var gain = 1.0
+    private var gainCheckedAt = 0L
+
+    private fun updateGain() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - gainCheckedAt < 150) return
+        gainCheckedAt = now
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val idx = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val sys = if (idx <= 0) 0.0 else Math.pow(10.0, (idx.toDouble() / max - 1.0) * 50.0 / 20.0)
+        gain = sys * playerVolume
+    }
+    private var usbActive = false
+
+    // Input description for the current stream.
+    private var inEncoding = C.ENCODING_INVALID
+    private var rate = 0
+
+    // Converted wire bytes waiting to be pushed into the native ring.
+    private val queue = ArrayDeque<ByteArray>()
+    private var headOffset = 0
+    private var queuedBytes = 0L
+
+    // Position tracking (frames).
+    private var queuedFramesTotal = 0L      // accepted into the sink since open (minus flushed)
+    private var playedBase = 0L
+    private var startMediaTimeUs = C.TIME_UNSET
+    private var needsTimeline = true
+    private var inputEnded = false
+    private var playing = false
+
+    private var lastReason: String? = null
+    private var lastPermissionRequest = -60_000L
+    private fun why(reason: String): Boolean {
+        if (reason != lastReason) { lastReason = reason; UsbLog.log("sink: not exclusive — $reason") }
+        return false
+    }
+
+    private fun usbCandidate(format: Format): Boolean {
+        if (!isEnabled()) return why("setting is off")
+        if (format.sampleMimeType != MimeTypes.AUDIO_RAW) return why("format not PCM (${format.sampleMimeType})")
+        if (format.channelCount != 2) return why("${format.channelCount} channels")
+        when (format.pcmEncoding) {
+            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> {}
+            else -> return why("unsupported PCM encoding ${format.pcmEncoding}")
+        }
+        val rates = UsbAudioOutput.supportedRates24(context)
+        if (rates.isEmpty()) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastPermissionRequest > 30_000) {
+                lastPermissionRequest = now
+                UsbLog.log("requesting USB permission for the DAC")
+                UsbDacProbe.requestPermissionOnly(context)
+            }
+            return why("no DAC / no USB permission / not UAC1 — accept the USB prompt, then start the next track")
+        }
+        if (format.sampleRate !in rates) return why("rate ${format.sampleRate} not in $rates")
+        lastReason = null
+        return true
+    }
+
+    override fun supportsFormat(format: Format) =
+        if (usbCandidate(format)) true else super.supportsFormat(format)
+
+    override fun getFormatSupport(format: Format): Int =
+        if (usbCandidate(format)) AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY else super.getFormatSupport(format)
+
+    @Throws(AudioSink.ConfigurationException::class)
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        UsbLog.log("sink.configure: rate=${inputFormat.sampleRate} enc=${AudioPathMonitor.encodingName(inputFormat.pcmEncoding)} ch=${inputFormat.channelCount}")
+        if (usbCandidate(inputFormat)) {
+            val same = out.isStreaming && out.openRate == inputFormat.sampleRate
+            if (!same) {
+                closeUsb()
+                super.reset()   // release the normal AudioTrack so it doesn't hold the device
+                val err = out.open(context, inputFormat.sampleRate, 24, 2, startPaused = !playing)
+                if (err != null) {
+                    Timber.tag("[UsbDac]").w("Exclusive open failed (%s) — falling back to normal output", err)
+                    publish(null, err)
+                    usbActive = false
+                    super.configure(inputFormat, specifiedBufferSize, outputChannels)
+                    syncNormalPlayState()
+                    return
+                }
+            }
+            usbActive = true
+            UsbLog.log("sink: EXCLUSIVE active")
+            inEncoding = inputFormat.pcmEncoding
+            rate = inputFormat.sampleRate
+            resetStreamState()
+            publish(inputFormat, null)
+        } else {
+            UsbLog.log("sink: using normal Android output")
+            val wasUsb = usbActive || out.isStreaming
+            if (wasUsb) { closeUsb(); publish(null, null) }
+            usbActive = false
+            super.configure(inputFormat, specifiedBufferSize, outputChannels)
+            if (wasUsb) syncNormalPlayState()
+        }
+    }
+
+    /**
+     * While exclusive mode is active, play()/pause() only reach the USB stream. When we switch to
+     * the normal output it must be told the current state, or its AudioTrack is never started
+     * and playback sits at 0:00 until the player happens to call play() again.
+     */
+    private fun syncNormalPlayState() {
+        if (playing) super.play() else super.pause()
+        UsbLog.log("normal output: playing=$playing")
+    }
+
+    private fun publish(format: Format?, error: String?) {
+        AudioPathMonitor.update {
+            it.copy(
+                exclusiveUsb = format != null,
+                exclusiveInfo = when {
+                    format != null -> "${format.sampleRate / 1000.0} kHz, 24-bit wire, input ${AudioPathMonitor.encodingName(format.pcmEncoding)}"
+                    error != null -> "fallback: $error"
+                    else -> null
+                },
+                trackSampleRate = if (format != null) 0 else it.trackSampleRate,
+            )
+        }
+    }
+
+    private fun resetStreamState() {
+        exitLogged = false; lastErrno = 0; lastUnderruns = 0
+        queue.clear(); headOffset = 0; queuedBytes = 0
+        queuedFramesTotal = out.flush(); playedBase = queuedFramesTotal
+        startMediaTimeUs = C.TIME_UNSET; needsTimeline = true; inputEnded = false
+    }
+
+    private fun closeUsb() {
+        if (out.isStreaming) out.close()
+        usbActive = false
+        queue.clear(); headOffset = 0; queuedBytes = 0
+    }
+
+    override fun play() { playing = true; if (usbActive) out.setPaused(false) else super.play() }
+    override fun pause() { playing = false; if (usbActive) out.setPaused(true) else super.pause() }
+
+    override fun handleDiscontinuity() { if (usbActive) needsTimeline = true else super.handleDiscontinuity() }
+
+    @Throws(AudioSink.InitializationException::class, AudioSink.WriteException::class)
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        if (!usbActive) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        pump()
+        // Back-pressure: keep at most ~250 ms of converted audio waiting.
+        if (queuedBytes > rate * 6L / 4) return false
+        if (needsTimeline) {
+            startMediaTimeUs = presentationTimeUs
+            playedBase = queuedFramesTotal
+            needsTimeline = false
+        }
+        updateGain()
+        val wire = convert(buffer)
+        if (wire.isNotEmpty()) {
+            queue.addLast(wire); queuedBytes += wire.size
+            queuedFramesTotal += wire.size / 6
+        }
+        pump()
+        return true
+    }
+
+    /** Push queued wire bytes into the native ring without blocking. */
+    private var lastHealthCheck = 0L
+    private var lastErrno = 0L
+    private var lastUnderruns = 0L
+    private var exitLogged = false
+
+    private fun checkHealth() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHealthCheck < 500) return
+        lastHealthCheck = now
+        val st = out.stats()
+        if (st[2] != lastErrno) { lastErrno = st[2]; UsbLog.log("native errno=${st[2]}") }
+        if (st[0] != lastUnderruns) { UsbLog.log("underruns now ${st[0]}"); lastUnderruns = st[0] }
+        if (st[6] == 1L && !exitLogged) {
+            exitLogged = true
+            UsbLog.log("native worker STOPPED (errno ${st[2]})")
+            logDeviceState()
+            if (usbActive) recoverStream()
+        }
+    }
+
+    private var lastRecovery = 0L
+
+    /** The native streamer died while we were active: reopen it (rate-limited) instead of staying silent. */
+    private fun recoverStream() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRecovery < 2000) return
+        lastRecovery = now
+        UsbLog.log("recovering stream…")
+        val r = rate
+        closeUsb()
+        val err = out.open(context, r, 24, 2, startPaused = !playing)
+        if (err == null) {
+            usbActive = true
+            resetStreamState()
+            UsbLog.log("recovered")
+        } else {
+            UsbLog.log("recovery failed: $err")
+            publish(null, "stream lost: $err")
+        }
+    }
+
+    /** After a stream failure: is the DAC still there, same device node, still permitted? */
+    private fun logDeviceState() {
+        val usb = context.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+        val devs = usb.deviceList.values.toList()
+        UsbLog.log("opened as ${out.openDeviceName} (id ${out.openDeviceId}); now present: " +
+            if (devs.isEmpty()) "NO USB devices" else devs.joinToString { "${it.deviceName} (id ${it.deviceId}, perm=${usb.hasPermission(it)})" })
+    }
+
+    private fun pump() {
+        checkHealth()
+        while (queue.isNotEmpty()) {
+            val head = queue.first()
+            val n = out.writeNonBlocking(head, headOffset, head.size - headOffset)
+            if (n <= 0) return
+            headOffset += n; queuedBytes -= n
+            if (headOffset >= head.size) { queue.removeFirst(); headOffset = 0 }
+            else return
+        }
+    }
+
+    /** Converts one decoder buffer to packed little-endian 24-bit stereo. Consumes the buffer. */
+    private fun convert(src: ByteBuffer): ByteArray {
+        val b = src.order(ByteOrder.LITTLE_ENDIAN)
+        val bytesPerSample = when (inEncoding) {
+            C.ENCODING_PCM_16BIT -> 2
+            C.ENCODING_PCM_24BIT -> 3
+            else -> 4
+        }
+        val samples = b.remaining() / bytesPerSample
+        val dst = ByteArray(samples * 3)
+        var o = 0
+        when (inEncoding) {
+            C.ENCODING_PCM_24BIT -> { b.get(dst, 0, samples * 3); o = samples * 3 }
+            C.ENCODING_PCM_16BIT -> repeat(samples) {
+                val v = b.short.toInt() shl 8
+                dst[o++] = v.toByte(); dst[o++] = (v shr 8).toByte(); dst[o++] = (v shr 16).toByte()
+            }
+            C.ENCODING_PCM_32BIT -> repeat(samples) {
+                val v = b.int shr 8
+                dst[o++] = v.toByte(); dst[o++] = (v shr 8).toByte(); dst[o++] = (v shr 16).toByte()
+            }
+            else -> repeat(samples) {   // float, nominal range [-1, 1)
+                val f = b.float
+                var v = Math.round(f * 8388608.0f)
+                if (v > 8388607) v = 8388607 else if (v < -8388608) v = -8388608
+                dst[o++] = v.toByte(); dst[o++] = (v shr 8).toByte(); dst[o++] = (v shr 16).toByte()
+            }
+        }
+        b.position(b.limit())
+        if (gain != 1.0) applyGain(dst)
+        return dst
+    }
+
+    /** Scales packed 24-bit LE samples in place. */
+    private fun applyGain(buf: ByteArray) {
+        val g = gain
+        var i = 0
+        while (i + 2 < buf.size) {
+            val v = (buf[i].toInt() and 0xFF) or ((buf[i + 1].toInt() and 0xFF) shl 8) or (buf[i + 2].toInt() shl 16)
+            val r = Math.round(v * g).toInt()
+            buf[i] = r.toByte(); buf[i + 1] = (r shr 8).toByte(); buf[i + 2] = (r shr 16).toByte()
+            i += 3
+        }
+    }
+
+    @Throws(AudioSink.WriteException::class)
+    override fun playToEndOfStream() {
+        if (!usbActive) { super.playToEndOfStream(); return }
+        pump()
+        if (queue.isEmpty() && !inputEnded) { inputEnded = true; out.setDraining() }
+    }
+
+    override fun isEnded(): Boolean {
+        if (!usbActive) return super.isEnded()
+        pump()
+        val st = out.stats()
+        return inputEnded && queue.isEmpty() && st[5] == 0L && st[4] >= st[3]
+    }
+
+    override fun hasPendingData(): Boolean {
+        if (!usbActive) return super.hasPendingData()
+        pump()
+        val st = out.stats()
+        return queue.isNotEmpty() || st[5] > 0 || st[4] < st[3]
+    }
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        if (!usbActive) return super.getCurrentPositionUs(sourceEnded)
+        pump()
+        if (startMediaTimeUs == C.TIME_UNSET) return AudioSink.CURRENT_POSITION_NOT_SET
+        val played = out.stats()[4] - playedBase
+        return startMediaTimeUs + (played.coerceAtLeast(0) * 1_000_000L / rate)
+    }
+
+    override fun flush() {
+        UsbLog.log("sink.flush (usbActive=$usbActive)")
+        if (usbActive) resetStreamState() else super.flush()
+    }
+
+    override fun reset() {
+        UsbLog.log("sink.reset (usbActive=$usbActive streaming=${out.isStreaming})")
+        if (usbActive || out.isStreaming) { closeUsb(); publish(null, null) }
+        super.reset()
+    }
+
+    override fun release() {
+        UsbLog.log("sink.release")
+        closeUsb()
+        super.release()
+    }
+
+    // Exclusive mode ignores software volume and playback speed: the stream is bit-exact.
+    override fun setVolume(volume: Float) { playerVolume = volume; gainCheckedAt = 0; super.setVolume(volume) }
+    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) { super.setPlaybackParameters(playbackParameters) }
+}

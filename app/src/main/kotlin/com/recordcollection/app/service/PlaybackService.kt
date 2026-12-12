@@ -22,7 +22,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.recordcollection.app.usb.ExclusiveUsbAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -65,6 +69,9 @@ class PlaybackService : MediaSessionService() {
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var savePositionJob: Job? = null
     private var noisyReceiver: BroadcastReceiver? = null
+    private var usbDacManager: UsbDacManager? = null
+    private var usbEventReceiver: BroadcastReceiver? = null
+    @Volatile private var exclusiveUsbEnabled = false
 
     // ─── Scrobble state ───────────────────────────────────────────────────────
     private var scrobblingEnabled = false
@@ -88,8 +95,25 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        serviceScope.launch {
+            app.playbackConfigStore.exclusiveUsbEnabled.collect { exclusiveUsbEnabled = it }
+        }
+
         player = buildExoPlayer()
         player.addListener(playerListener)
+        player.addAnalyticsListener(AudioPathMonitor.analyticsListener)
+        usbDacManager = UsbDacManager(this).also { it.start() }
+        usbEventReceiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                com.recordcollection.app.usb.UsbLog.log("USB event: ${intent.action?.substringAfterLast('.')}")
+            }
+        }.also {
+            val f = IntentFilter().apply {
+                addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(it, f, Context.RECEIVER_EXPORTED) else registerReceiver(it, f)
+        }
 
         // Observe scrobbling preference reactively so toggling in Settings takes effect immediately.
         // Launched after player is created so the collect block can safely call player.isPlaying.
@@ -138,6 +162,10 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch { savePosition() }
         mediaSession.release()
         player.removeListener(playerListener)
+        player.removeAnalyticsListener(AudioPathMonitor.analyticsListener)
+        usbDacManager?.stop()
+        usbEventReceiver?.let { unregisterReceiver(it) }
+        AudioPathMonitor.reset()
         player.release()
         loudnessEnhancer?.release()
         super.onDestroy()
@@ -171,7 +199,21 @@ class PlaybackService : MediaSessionService() {
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        val exoPlayer = ExoPlayer.Builder(this)
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = ExclusiveUsbAudioSink(
+                context,
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build(),
+            ) { exclusiveUsbEnabled }
+        }
+
+        val exoPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -234,6 +276,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            AudioPathMonitor.update { it.copy(replayGainActive = replayGainEnabled) }
             if (!replayGainEnabled) return
             Timber.tag("[Player]").d("Audio session changed — reinitialising LoudnessEnhancer")
             loudnessEnhancer?.release()
