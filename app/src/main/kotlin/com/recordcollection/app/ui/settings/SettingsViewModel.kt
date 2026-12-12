@@ -97,7 +97,6 @@ data class SettingsUiState(
     val downloadBitRate: DownloadBitRate = DownloadBitRate.ORIGINAL,
     val showClearDownloadsDialog: Boolean = false,
     // Playback
-    val replayGainEnabled: Boolean = false,
     val exclusiveUsbEnabled: Boolean = false,
     val fixedVolume: Boolean = false,
     val scrobblingEnabled: Boolean = false,
@@ -168,11 +167,6 @@ class SettingsViewModel(
                             mobileQuality = cfg.toMobileQuality(),
                         )
                     }
-                }
-            }
-            launch {
-                playbackStore.replayGainEnabled.collect { enabled ->
-                    _uiState.update { it.copy(replayGainEnabled = enabled) }
                 }
             }
             launch {
@@ -361,14 +355,6 @@ class SettingsViewModel(
     }
 
     // ─── Playback ────────────────────────────────────────────────────────────
-
-    fun setReplayGainEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(replayGainEnabled = enabled) }
-        viewModelScope.launch {
-            playbackStore.setReplayGainEnabled(enabled)
-            Timber.tag("[DB]").d("replayGainEnabled=%b", enabled)
-        }
-    }
 
     fun setFixedVolume(fixed: Boolean) {
         _uiState.update { it.copy(fixedVolume = fixed) }

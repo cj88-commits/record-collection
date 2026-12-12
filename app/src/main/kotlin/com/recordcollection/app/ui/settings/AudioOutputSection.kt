@@ -149,8 +149,6 @@ fun AudioOutputSection(
                     else
                         "At full phone volume the audio is bit-exact. Below it, volume is applied in software.",
                 )
-                Spacer(Modifier.height(6.dp))
-                Note("ReplayGain doesn't apply in exclusive mode, because it changes the samples.")
             }
         }
     }

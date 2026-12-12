@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
-import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
@@ -65,8 +64,6 @@ class PlaybackService : MediaSessionService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private var replayGainEnabled = false
-    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var savePositionJob: Job? = null
     private var noisyReceiver: BroadcastReceiver? = null
     private var usbDacManager: UsbDacManager? = null
@@ -89,7 +86,6 @@ class PlaybackService : MediaSessionService() {
 
         // Read one-shot settings and initialise API client
         serviceScope.launch(Dispatchers.IO) {
-            replayGainEnabled = app.playbackConfigStore.replayGainEnabled.first()
             val config = ServerConfigStore(app).serverConfig.first()
             if (config.isConfigured) {
                 scrobbleApiClient = SubsonicApiClient(config)
@@ -177,7 +173,6 @@ class PlaybackService : MediaSessionService() {
         usbEventReceiver?.let { unregisterReceiver(it) }
         AudioPathMonitor.reset()
         player.release()
-        loudnessEnhancer?.release()
         super.onDestroy()
     }
 
@@ -281,32 +276,6 @@ class PlaybackService : MediaSessionService() {
                             }
                         }
                     }
-                }
-            }
-        }
-
-        override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            AudioPathMonitor.update { it.copy(replayGainActive = replayGainEnabled) }
-            if (!replayGainEnabled) return
-            Timber.tag("[Player]").d("Audio session changed — reinitialising LoudnessEnhancer")
-            loudnessEnhancer?.release()
-            loudnessEnhancer = try {
-                LoudnessEnhancer(audioSessionId).also { it.enabled = true }
-            } catch (e: Exception) {
-                Timber.tag("[Player]").e(e, "Failed to create LoudnessEnhancer")
-                null
-            }
-        }
-
-        override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
-            if (!replayGainEnabled) return
-            val gainMb = mediaMetadata.extras?.getInt("REPLAYGAIN_ALBUM_GAIN_MB", Int.MIN_VALUE)
-            if (gainMb != null && gainMb != Int.MIN_VALUE) {
-                try {
-                    loudnessEnhancer?.setTargetGain(gainMb)
-                    Timber.tag("[Player]").d("ReplayGain applied: %d mB", gainMb)
-                } catch (e: Exception) {
-                    Timber.tag("[Player]").e(e, "Failed to apply ReplayGain")
                 }
             }
         }

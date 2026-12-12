@@ -53,7 +53,6 @@ data class AudioPathInfo(
     val usbDac: UsbDacInfo? = null,
     /** True when Android's routing for media currently points at a USB device. */
     val routedToUsb: Boolean = false,
-    val replayGainActive: Boolean = false,
     /** True while PCM goes straight to the USB DAC through the exclusive driver. */
     val exclusiveUsb: Boolean = false,
     val exclusiveInfo: String? = null,

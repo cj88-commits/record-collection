@@ -70,7 +70,6 @@ private fun details(i: AudioPathInfo): List<String> = buildList {
         add("⚠ Sample-rate mismatch (source ${khz(i.sourceSampleRate)} vs track ${khz(i.trackSampleRate)})")
     }
     add("Exclusive USB: ${if (i.exclusiveUsb) "ACTIVE — ${i.exclusiveInfo}" else (i.exclusiveInfo ?: "off")}")
-    add("ReplayGain effect: ${if (i.replayGainActive) "ON (prevents bit-perfect)" else "off"}")
     val dac = i.usbDac
     if (dac == null) {
         add("USB DAC: none detected")

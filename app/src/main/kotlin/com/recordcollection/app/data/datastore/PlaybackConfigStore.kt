@@ -16,14 +16,9 @@ private val Context.playbackConfigDataStore: DataStore<Preferences>
 class PlaybackConfigStore(private val context: Context) {
 
     private object Keys {
-        val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val SCROBBLING_ENABLED = booleanPreferencesKey("scrobbling_enabled")
         val EXCLUSIVE_USB_ENABLED = booleanPreferencesKey("exclusive_usb_enabled")
         val FIXED_VOLUME = booleanPreferencesKey("exclusive_fixed_volume")
-    }
-
-    val replayGainEnabled: Flow<Boolean> = context.playbackConfigDataStore.data.map { prefs ->
-        prefs[Keys.REPLAY_GAIN_ENABLED] ?: false
     }
 
     val scrobblingEnabled: Flow<Boolean> = context.playbackConfigDataStore.data.map { prefs ->
@@ -50,13 +45,6 @@ class PlaybackConfigStore(private val context: Context) {
         Timber.tag("[DB]").d("Setting exclusiveUsbEnabled=%b", enabled)
         context.playbackConfigDataStore.edit { prefs ->
             prefs[Keys.EXCLUSIVE_USB_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setReplayGainEnabled(enabled: Boolean) {
-        Timber.tag("[DB]").d("Setting replayGainEnabled=%b", enabled)
-        context.playbackConfigDataStore.edit { prefs ->
-            prefs[Keys.REPLAY_GAIN_ENABLED] = enabled
         }
     }
 

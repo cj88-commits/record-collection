@@ -231,7 +231,7 @@ fun SettingsScreen(
             }
 
             // ═══════════════════════════════════════════════════
-            // PLAYBACK
+            // AUDIO OUTPUT
             // ═══════════════════════════════════════════════════
             SectionDivider()
             AudioOutputSection(
@@ -241,17 +241,6 @@ fun SettingsScreen(
                 onFixedVolumeChange = viewModel::setFixedVolume,
                 onOpenDiagnostics = onOpenDiagnostics,
             )
-
-            SectionDivider()
-            SectionHeader("PLAYBACK")
-
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                SwitchRow(
-                    label = "Album ReplayGain normalisation",
-                    checked = state.replayGainEnabled,
-                    onCheckedChange = viewModel::setReplayGainEnabled,
-                )
-            }
 
             // ═══════════════════════════════════════════════════
             // SCROBBLING

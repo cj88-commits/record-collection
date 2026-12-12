@@ -19,7 +19,6 @@ Record Collection is a minimal, album-first Android client for your self-hosted 
 - **Now Playing** — full-screen player with seek bar, buffered position, and track list
 - **Persistent playback** — Media3 `MediaSessionService`; resumes after restart
 - **Scrobbling** — last.fm-compatible scrobbling via the Subsonic API
-- **ReplayGain** — normalise loudness across tracks
 - **Image caching** — configurable on-device cover art cache (250 MB – 2 GB)
 - **Offline cover art** — cover art is cached with a stable key so it displays correctly in flight mode
 
