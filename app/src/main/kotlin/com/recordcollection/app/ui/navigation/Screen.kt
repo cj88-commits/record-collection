@@ -8,6 +8,9 @@ sealed class Screen(val route: String) {
     data object AlbumDetail : Screen("album_detail/{albumId}") {
         fun createRoute(albumId: String) = "album_detail/$albumId"
     }
+    data object ArtistDetail : Screen("artist_detail/{artistId}") {
+        fun createRoute(artistId: String) = "artist_detail/$artistId"
+    }
     data object NowPlaying : Screen("now_playing")
     data object AudioDiagnostics : Screen("audio_diagnostics")
     data object Downloads : Screen("downloads")

@@ -51,13 +51,15 @@ import com.recordcollection.app.ui.albumdetail.AlbumDetailViewModelFactory
 import com.recordcollection.app.ui.albums.AlbumGridScreen
 import com.recordcollection.app.ui.albums.AlbumGridViewModel
 import com.recordcollection.app.ui.albums.AlbumGridViewModelFactory
-import com.recordcollection.app.ui.albums.BrowseSession
 import com.recordcollection.app.ui.curate.CurateScreen
 import com.recordcollection.app.ui.curate.CurateViewModel
 import com.recordcollection.app.ui.curate.CurateViewModelFactory
 import com.recordcollection.app.ui.random.RandomScreen
 import com.recordcollection.app.ui.random.RandomViewModel
 import com.recordcollection.app.ui.random.RandomViewModelFactory
+import com.recordcollection.app.ui.artistdetail.ArtistDetailScreen
+import com.recordcollection.app.ui.artistdetail.ArtistDetailViewModel
+import com.recordcollection.app.ui.artistdetail.ArtistDetailViewModelFactory
 import com.recordcollection.app.ui.common.DarkBackground
 import com.recordcollection.app.ui.common.MiniPlayer
 import com.recordcollection.app.ui.nowplaying.NowPlayingScreen
@@ -238,7 +240,24 @@ fun AppNavigation() {
                     viewModel = vm,
                     playbackViewModel = playbackViewModel,
                     onNavigateUp = { navController.navigateUp() },
-                    onNavigateToArtist = { artistId -> showArtistInRecords(navController, artistId) },
+                    onNavigateToArtist = { artistId ->
+                        navController.navigate(Screen.ArtistDetail.createRoute(artistId))
+                    },
+                )
+            }
+
+            composable(
+                route = Screen.ArtistDetail.route,
+                arguments = listOf(navArgument("artistId") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val artistId = backStackEntry.arguments?.getString("artistId").orEmpty()
+                val vm: ArtistDetailViewModel = viewModel(factory = ArtistDetailViewModelFactory(context, artistId))
+                ArtistDetailScreen(
+                    viewModel = vm,
+                    onAlbumClick = { albumId, _ ->
+                        navController.navigate(Screen.AlbumDetail.createRoute(albumId))
+                    },
+                    onNavigateUp = { navController.navigateUp() },
                 )
             }
 
@@ -260,7 +279,9 @@ fun AppNavigation() {
                     playbackViewModel = playbackViewModel,
                     isOnline = isOnline,
                     onNavigateUp = { navController.navigateUp() },
-                    onNavigateToArtist = { artistId -> showArtistInRecords(navController, artistId) },
+                    onNavigateToArtist = { artistId ->
+                        navController.navigate(Screen.ArtistDetail.createRoute(artistId))
+                    },
                     onNavigateToAlbum = { albumId ->
                         // Pop NowPlaying first, then navigate to album detail
                         navController.popBackStack()
@@ -270,15 +291,6 @@ fun AppNavigation() {
                 )
             }
         }
-    }
-}
-
-/** Artist names lead into Records, narrowed to that artist. */
-private fun showArtistInRecords(navController: NavController, artistId: String) {
-    BrowseSession.showArtist(artistId)
-    navController.navigate(Screen.Albums.route) {
-        popUpTo(Screen.Albums.route) { inclusive = false }
-        launchSingleTop = true
     }
 }
 
