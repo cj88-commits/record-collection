@@ -180,85 +180,12 @@ fun AlbumGridScreen(
         }
     }
 
-    // Bottom sheet for jump-to navigation
-    var showJumpSheet by remember { mutableStateOf(false) }
-    val jumpSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
     LaunchedEffect(Unit) {
         viewModel.snackbarEvent.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
     }
 
-    if (showJumpSheet) {
-        val labels = remember(sectionHeaderIndices, sortOrder) {
-            when (sortOrder) {
-                AlbumSortOrder.ARTIST, AlbumSortOrder.TITLE -> sectionHeaderIndices.keys
-                    .sortedWith(compareBy<String> { sectionRank(it) }.thenBy { it })
-                AlbumSortOrder.BY_YEAR -> sectionHeaderIndices.keys
-                    .sortedBy { it.trimEnd('s').toIntOrNull() ?: Int.MAX_VALUE }
-                else -> emptyList()
-            }
-        }
-        ModalBottomSheet(
-            onDismissRequest = { showJumpSheet = false },
-            sheetState = jumpSheetState,
-            containerColor = Color(0xFF1A1A1A),
-        ) {
-            Text(
-                text = "Jump to",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
-            )
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(64.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.padding(bottom = 24.dp),
-            ) {
-                items(labels) { label ->
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                jumpSheetState.hide()
-                                showJumpSheet = false
-                                // Re-read the index after hide() — the list may have changed
-                                // during the suspension. Bounds-check before scrolling to avoid
-                                // an IndexOutOfBoundsException if the list shrank.
-                                val targetIndex = sectionHeaderIndices[label]
-                                val itemCount = state.gridItems.size
-                                if (viewMode == BrowseMode.FLIP && targetIndex != null) {
-                                    // The flip view counts records only, not section headers.
-                                    flipJumpTo = state.gridItems.take(targetIndex).count { it is AlbumGridItem.Album }
-                                    flipJumpId++
-                                } else if (targetIndex != null && targetIndex < itemCount) {
-                                    try {
-                                        gridState.animateScrollToItem(targetIndex)
-                                    } catch (e: Exception) {
-                                        Timber.tag("[UI]").e(
-                                            e, "animateScrollToItem failed: index=%d itemCount=%d",
-                                            targetIndex, itemCount,
-                                        )
-                                    }
-                                } else if (targetIndex != null) {
-                                    Timber.tag("[UI]").w(
-                                        "Jump-to index %d out of range (size=%d) — skipping",
-                                        targetIndex, itemCount,
-                                    )
-                                }
-                            }
-                        },
-                    ) {
-                        Text(
-                            text = label,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-        }
-    }
 
     Scaffold(
         containerColor = DarkBackground,
@@ -318,8 +245,6 @@ fun AlbumGridScreen(
                         SortBar(
                             sortOrder = sortOrder,
                             onSortOrderSelected = viewModel::setSortOrder,
-                            jumpToLabel = null,
-                            onJumpToClick = {},
                             artistName = state.artistName,
                             onClearArtist = viewModel::clearFilters,
                         )
@@ -339,8 +264,6 @@ fun AlbumGridScreen(
                         SortBar(
                             sortOrder = sortOrder,
                             onSortOrderSelected = viewModel::setSortOrder,
-                            jumpToLabel = null,
-                            onJumpToClick = {},
                         )
                         Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -396,9 +319,6 @@ fun AlbumGridScreen(
                     SortBar(
                         sortOrder = sortOrder,
                         onSortOrderSelected = viewModel::setSortOrder,
-                        // The flip view has its own bar to tap below the sleeve, so the chip is only for the grid.
-                        jumpToLabel = if (viewMode == BrowseMode.GRID && showJumpTo && currentSectionLabel.isNotEmpty()) currentSectionLabel else null,
-                        onJumpToClick = { showJumpSheet = true },
                         artistName = state.artistName,
                         onClearArtist = viewModel::clearFilters,
                     )
@@ -531,8 +451,6 @@ fun AlbumGridScreen(
 private fun SortBar(
     sortOrder: AlbumSortOrder,
     onSortOrderSelected: (AlbumSortOrder) -> Unit,
-    jumpToLabel: String?,
-    onJumpToClick: () -> Unit,
     artistName: String? = null,
     onClearArtist: (() -> Unit)? = null,
 ) {
@@ -560,10 +478,6 @@ private fun SortBar(
 
         if (artistName != null && onClearArtist != null) {
             BrowseChip(label = "$artistName  ✕", active = true, onClick = onClearArtist)
-        }
-
-        if (jumpToLabel != null) {
-            BrowseChip(label = "Jump to: $jumpToLabel", onClick = onJumpToClick)
         }
     }
 }
