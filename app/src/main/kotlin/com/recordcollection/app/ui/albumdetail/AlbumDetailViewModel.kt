@@ -127,7 +127,7 @@ class AlbumDetailViewModel(
 
     // ─── URL helpers ──────────────────────────────────────────────────────────
 
-    fun getCoverArtUrl(coverArtId: String, size: Int = 300): String? =
+    fun getCoverArtUrl(coverArtId: String, size: Int = 600): String? =
         apiClient?.getCoverArtUrl(coverArtId, size)
 
     fun getServerConfig(): Flow<ServerConfig> = configStore.serverConfig

@@ -88,7 +88,6 @@ fun AlbumGridScreen(
     val isApiClientReady by viewModel.isApiClientReady.collectAsStateWithLifecycle()
     val filters by viewModel.filters.collectAsStateWithLifecycle()
     val columns by viewModel.columns.collectAsStateWithLifecycle()
-    var findOpen by remember { mutableStateOf(filters.query.isNotBlank()) }
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     var flipIndex by remember { mutableIntStateOf(0) }
     var flipJumpTo by remember { mutableIntStateOf(0) }
@@ -321,22 +320,13 @@ fun AlbumGridScreen(
                             onSortOrderSelected = viewModel::setSortOrder,
                             jumpToLabel = null,
                             onJumpToClick = {},
-                            filters = filters,
-                            genres = state.genres,
-                            decades = state.decades,
-                            onGenre = viewModel::setGenre,
-                            onKind = viewModel::setKind,
-                            onDecade = viewModel::setDecade,
-                            findOpen = findOpen,
-                            onToggleFind = { findOpen = !findOpen },
-                            onPhoneOnly = state.onPhoneOnly,
-                            onToggleOnPhone = { viewModel.setOnPhoneOnly(!state.onPhoneOnly) },
+                            artistName = state.artistName,
+                            onClearArtist = viewModel::clearFilters,
                         )
-                        if (findOpen) FindField(filters.query, viewModel::setQuery) { findOpen = false }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("No records match", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge)
-                                TextButton(onClick = { viewModel.clearFilters(); findOpen = false }) {
+                                TextButton(onClick = { viewModel.clearFilters() }) {
                                     Text("Clear filters", color = Color.White)
                                 }
                             }
@@ -344,37 +334,6 @@ fun AlbumGridScreen(
                     }
                 }
 
-                // Filter-specific empty states — shown immediately without spinner
-                !state.hasAlbums && !isActivelySyncing && isApiClientReady &&
-                    sortOrder == AlbumSortOrder.RECENTLY_PLAYED -> {
-                    FilterEmptyState(
-                        icon = { Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.White.copy(alpha = 0.3f)) },
-                        message = "No recently played records yet",
-                        sortBar = {
-                            SortBar(
-                                sortOrder = sortOrder,
-                                onSortOrderSelected = viewModel::setSortOrder,
-                                jumpToLabel = null,
-                                onJumpToClick = {},
-                            )
-                        },
-                    )
-                }
-                !state.hasAlbums && !isActivelySyncing && isApiClientReady &&
-                    sortOrder == AlbumSortOrder.STARRED -> {
-                    FilterEmptyState(
-                        icon = { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(48.dp), tint = Color.White.copy(alpha = 0.3f)) },
-                        message = "No starred records yet",
-                        sortBar = {
-                            SortBar(
-                                sortOrder = sortOrder,
-                                onSortOrderSelected = viewModel::setSortOrder,
-                                jumpToLabel = null,
-                                onJumpToClick = {},
-                            )
-                        },
-                    )
-                }
                 !state.hasAlbums && state.onPhoneOnly && !filters.isActive && isApiClientReady && !isActivelySyncing -> {
                     Column {
                         SortBar(
@@ -382,8 +341,6 @@ fun AlbumGridScreen(
                             onSortOrderSelected = viewModel::setSortOrder,
                             jumpToLabel = null,
                             onJumpToClick = {},
-                            onPhoneOnly = true,
-                            onToggleOnPhone = { viewModel.setOnPhoneOnly(false) },
                         )
                         Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -439,20 +396,12 @@ fun AlbumGridScreen(
                     SortBar(
                         sortOrder = sortOrder,
                         onSortOrderSelected = viewModel::setSortOrder,
-                        jumpToLabel = if (showJumpTo && currentSectionLabel.isNotEmpty()) currentSectionLabel else null,
+                        // The flip view has its own bar to tap below the sleeve, so the chip is only for the grid.
+                        jumpToLabel = if (viewMode == BrowseMode.GRID && showJumpTo && currentSectionLabel.isNotEmpty()) currentSectionLabel else null,
                         onJumpToClick = { showJumpSheet = true },
-                        filters = filters,
-                        genres = state.genres,
-                        decades = state.decades,
-                        onGenre = viewModel::setGenre,
-                            onKind = viewModel::setKind,
-                        onDecade = viewModel::setDecade,
-                        findOpen = findOpen,
-                        onToggleFind = { findOpen = !findOpen },
-                        onPhoneOnly = state.onPhoneOnly,
-                        onToggleOnPhone = { viewModel.setOnPhoneOnly(!state.onPhoneOnly) },
+                        artistName = state.artistName,
+                        onClearArtist = viewModel::clearFilters,
                     )
-                    if (findOpen) FindField(filters.query, viewModel::setQuery) { findOpen = false }
                     if (viewMode == BrowseMode.FLIP) {
                         val flipAlbums = remember(state.gridItems) {
                             state.gridItems.filterIsInstance<AlbumGridItem.Album>().map { it.album }
@@ -537,7 +486,7 @@ fun AlbumGridScreen(
                                         AlbumCardItem(
                                             album = album,
                                             coverArtUrl = album.coverArtId?.let {
-                                                viewModel.getCoverArtUrl(it, 300)
+                                                viewModel.getCoverArtUrl(it, 600)
                                             },
                                             isOnline = state.isOnline,
                                             onClick = onAlbumClick,
@@ -584,16 +533,8 @@ private fun SortBar(
     onSortOrderSelected: (AlbumSortOrder) -> Unit,
     jumpToLabel: String?,
     onJumpToClick: () -> Unit,
-    filters: BrowseFilters? = null,
-    genres: List<String> = emptyList(),
-    decades: List<Int> = emptyList(),
-    onGenre: ((String?) -> Unit)? = null,
-    onDecade: ((Int?) -> Unit)? = null,
-    onKind: ((ReleaseKind) -> Unit)? = null,
-    findOpen: Boolean = false,
-    onToggleFind: (() -> Unit)? = null,
-    onPhoneOnly: Boolean = false,
-    onToggleOnPhone: (() -> Unit)? = null,
+    artistName: String? = null,
+    onClearArtist: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -606,7 +547,7 @@ private fun SortBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box {
-            BrowseChip(label = sortOrder.label, dropdown = true, onClick = { expanded = true })
+            BrowseChip(label = "Sort: ${sortOrder.label}", dropdown = true, onClick = { expanded = true })
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 AlbumSortOrder.entries.forEach { order ->
                     DropdownMenuItem(
@@ -617,42 +558,12 @@ private fun SortBar(
             }
         }
 
-        if (onToggleFind != null) {
-            BrowseChip(
-                label = if (filters?.query?.isNotBlank() == true) "\"${filters.query}\"" else "Find",
-                active = findOpen || filters?.query?.isNotBlank() == true,
-                onClick = onToggleFind,
-                leadingIcon = {
-                    Icon(Icons.Filled.Search, null, tint = if (findOpen || filters?.query?.isNotBlank() == true) Color.Black else Color.White, modifier = Modifier.size(12.dp))
-                },
-            )
-        }
-        if (filters != null && onKind != null) {
-            BrowseChip(
-                label = filters.kind.label,
-                active = filters.kind != ReleaseKind.ALL,
-                onClick = { onKind(filters.kind.next()) },
-            )
-        }
-        if (onToggleOnPhone != null) {
-            BrowseChip(label = "On this phone", active = onPhoneOnly, onClick = onToggleOnPhone)
+        if (artistName != null && onClearArtist != null) {
+            BrowseChip(label = "$artistName  ✕", active = true, onClick = onClearArtist)
         }
 
         if (jumpToLabel != null) {
             BrowseChip(label = "Jump to: $jumpToLabel", onClick = onJumpToClick)
-        }
-
-        if (filters != null && onGenre != null && genres.isNotEmpty()) {
-            MenuChip(
-                title = "Genre", selected = filters.genre, options = genres,
-                optionLabel = { it }, allLabel = "All genres", onSelect = onGenre,
-            )
-        }
-        if (filters != null && onDecade != null && decades.isNotEmpty()) {
-            MenuChip(
-                title = "Decade", selected = filters.decade, options = decades,
-                optionLabel = { "${it}s" }, allLabel = "All decades", onSelect = onDecade,
-            )
         }
     }
 }

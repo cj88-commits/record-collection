@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.first
 import timber.log.Timber
 
 /**
- * Prefetches 150px cover art thumbnails for all albums into Coil's disk cache.
+ * Prefetches 600px cover art (the size every screen requests) for all albums into Coil's disk cache.
  * Runs after a successful sync, WiFi-only.
  */
 class CoverArtPrefetchWorker(
@@ -29,20 +29,21 @@ class CoverArtPrefetchWorker(
         val albums = db.albumDao().getAll()
         val imageLoader = SingletonImageLoader.get(applicationContext)
 
-        Timber.tag("[Download]").d("CoverArtPrefetch: prefetching %d album thumbnails", albums.size)
+        Timber.tag("[Download]").d("CoverArtPrefetch: prefetching %d covers", albums.size)
         var count = 0
         for (album in albums) {
             if (isStopped) break
             val coverArtId = album.coverArtId ?: continue
-            val url = apiClient.getCoverArtUrl(coverArtId, 150) ?: continue
+            val url = apiClient.getCoverArtUrl(coverArtId, 600) ?: continue
             // Use the same stable key scheme as coverArtImageRequest in AlbumCardItem.kt so
             // that offline lookups from the UI composables hit this prefetched entry.
-            val stableKey = "cover_art_${coverArtId}_150"
+            val stableKey = "cover_art_${coverArtId}_600"
             val request = ImageRequest.Builder(applicationContext)
                 .data(url)
                 .diskCacheKey(stableKey)
                 .memoryCacheKey(stableKey)
-                .size(150)
+                .size(600)
+                .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
                 .build()
             imageLoader.execute(request)
             count++

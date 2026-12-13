@@ -126,7 +126,7 @@ class RandomViewModel(
         }
     }
 
-    fun getCoverArtUrl(coverArtId: String, size: Int = 300): String? =
+    fun getCoverArtUrl(coverArtId: String, size: Int = 600): String? =
         apiClient?.getCoverArtUrl(coverArtId, size)
 
     private companion object { const val MAX_EARLIER = 4 }

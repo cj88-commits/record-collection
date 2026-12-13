@@ -33,6 +33,16 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
+import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.recordcollection.app.data.db.entity.AlbumEntity
@@ -182,9 +192,32 @@ fun AlbumCoverArt(
     contentDescription: String,
     modifier: Modifier = Modifier,
     isOnline: Boolean = true,
+    /** Wait this long before asking the network, so covers flicked past are never fetched. 0 = at once. */
+    loadDelayMs: Long = 0,
 ) {
     val context = LocalContext.current
-    val imageModel = coverArtImageRequest(context, coverArtUrl, coverArtId, isOnline)
+    val request = coverArtImageRequest(context, coverArtUrl, coverArtId, isOnline)
+    // Already in memory: show immediately. Otherwise wait out the delay; the effect is cancelled
+    // if this page leaves composition first, so a fast scroll starts no requests for skipped covers.
+    val cached = remember(coverArtId, coverArtUrl) {
+        coverArtId != null && coverArtUrl != null &&
+            SingletonImageLoader.get(context).memoryCache?.get(
+                MemoryCache.Key("cover_art_${coverArtId}_${Uri.parse(coverArtUrl).getQueryParameter("size")}"),
+            ) != null
+    }
+    var go by remember(coverArtId, coverArtUrl) { mutableStateOf(loadDelayMs <= 0 || cached) }
+    LaunchedEffect(coverArtId, coverArtUrl) {
+        if (!go) {
+            // On disk already: no network involved, so no reason to wait. Only covers that need the server are debounced.
+            val onDisk = coverArtId != null && coverArtUrl != null && withContext(Dispatchers.IO) {
+                val key = "cover_art_${coverArtId}_${Uri.parse(coverArtUrl).getQueryParameter("size")}"
+                SingletonImageLoader.get(context).diskCache?.openSnapshot(key)?.use { true } ?: false
+            }
+            if (!onDisk) delay(loadDelayMs)
+            go = true
+        }
+    }
+    val imageModel = if (go) request else null
 
     Box(modifier = modifier) {
         Box(

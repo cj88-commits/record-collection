@@ -123,7 +123,7 @@ fun AlbumDetailScreen(
         if (albumEntity == null || songList.isEmpty()) return
         coroutineScope.launch {
             val config = viewModel.getServerConfig().first()
-            val coverArtUrl = albumEntity.coverArtId?.let { viewModel.getCoverArtUrl(it, 300) }
+            val coverArtUrl = albumEntity.coverArtId?.let { viewModel.getCoverArtUrl(it, 600) }
             playbackViewModel.playAlbum(
                 songs = songList,
                 album = albumEntity,
