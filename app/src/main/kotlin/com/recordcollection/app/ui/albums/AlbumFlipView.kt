@@ -230,7 +230,7 @@ fun AlbumFlipView(
  * records in each. Within a segment the thumb moves in proportion to the records of that section.
  */
 @Composable
-private fun JumpBar(
+internal fun JumpBar(
     count: Int,
     position: Int,
     sections: List<Pair<String, Int>>,

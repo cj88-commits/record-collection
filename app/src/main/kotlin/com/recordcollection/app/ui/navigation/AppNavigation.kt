@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -60,6 +61,9 @@ import com.recordcollection.app.ui.random.RandomViewModelFactory
 import com.recordcollection.app.ui.artistdetail.ArtistDetailScreen
 import com.recordcollection.app.ui.artistdetail.ArtistDetailViewModel
 import com.recordcollection.app.ui.artistdetail.ArtistDetailViewModelFactory
+import com.recordcollection.app.ui.artists.ArtistFlipScreen
+import com.recordcollection.app.ui.artists.ArtistFlipViewModel
+import com.recordcollection.app.ui.artists.ArtistFlipViewModelFactory
 import com.recordcollection.app.ui.common.DarkBackground
 import com.recordcollection.app.ui.common.MiniPlayer
 import com.recordcollection.app.ui.nowplaying.NowPlayingScreen
@@ -72,7 +76,7 @@ import com.recordcollection.app.ui.settings.SettingsViewModelFactory
 import kotlinx.coroutines.flow.first
 
 // Routes for which the bottom navigation bar is visible
-private val tabRoutes = setOf(Screen.Albums.route, Screen.Pull.route, Screen.Curate.route)
+private val tabRoutes = setOf(Screen.Albums.route, Screen.Artists.route, Screen.Pull.route, Screen.Curate.route)
 
 @Composable
 fun AppNavigation() {
@@ -219,6 +223,16 @@ fun AppNavigation() {
                 )
             }
 
+            composable(Screen.Artists.route) {
+                val vm: ArtistFlipViewModel = viewModel(factory = ArtistFlipViewModelFactory(context))
+                ArtistFlipScreen(
+                    viewModel = vm,
+                    onArtistClick = { artistId ->
+                        navController.navigate(Screen.ArtistDetail.createRoute(artistId))
+                    },
+                )
+            }
+
             composable(Screen.Curate.route) {
                 val vm: CurateViewModel = viewModel(factory = CurateViewModelFactory(context))
                 CurateScreen(
@@ -321,6 +335,25 @@ private fun AppBottomBar(
             },
             icon = { NavIcon(Icons.Filled.Album, "Records", currentRoute == Screen.Albums.route) },
             label = { Text("Records") },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = Color.White,
+                selectedTextColor = Color.White,
+                unselectedIconColor = Color(0xFF8C8C8C),
+                unselectedTextColor = Color(0xFF8C8C8C),
+                indicatorColor = Color.Transparent,
+            ),
+        )
+        NavigationBarItem(
+            selected = currentRoute == Screen.Artists.route,
+            onClick = {
+                navController.navigate(Screen.Artists.route) {
+                    popUpTo(Screen.Albums.route) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            },
+            icon = { NavIcon(Icons.Filled.Person, "Artists", currentRoute == Screen.Artists.route) },
+            label = { Text("Artists") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,

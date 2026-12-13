@@ -3,6 +3,7 @@ package com.recordcollection.app.ui.navigation
 sealed class Screen(val route: String) {
     data object Settings : Screen("settings")
     data object Albums : Screen("albums")
+    data object Artists : Screen("artists")
     data object Pull : Screen("pull")
     data object Curate : Screen("curate")
     data object AlbumDetail : Screen("album_detail/{albumId}") {
