@@ -50,7 +50,6 @@ private fun summary(i: AudioPathInfo): String {
     }
     val mode = when {
         i.exclusiveUsb -> " · exclusive"
-        i.usbDac?.bitPerfectActive == true -> " · bit-perfect"
         else -> ""
     }
     return listOfNotNull(src, out).joinToString(" → ") + mode
@@ -77,9 +76,6 @@ private fun details(i: AudioPathInfo): List<String> = buildList {
         add("USB DAC: ${dac.name} (${if (i.routedToUsb) "routed" else "not routed"})")
         add("  Rates: ${if (dac.sampleRates.isEmpty()) "not reported" else dac.sampleRates.joinToString { khz(it) }}")
         add("  Formats: ${dac.encodings.ifEmpty { listOf("not reported") }.joinToString()}")
-        add("  Bit-perfect modes: ${dac.bitPerfectModes.ifEmpty { listOf("none / unsupported") }.joinToString()}")
-        add("  Bit-perfect active: ${if (dac.bitPerfectActive) "yes" else "no"}")
-        add("  All mixer modes: ${dac.allMixerModes.ifEmpty { listOf("none") }.joinToString("; ")}")
         add("  Profiles: ${dac.profiles.ifEmpty { listOf("none") }.joinToString("; ")}")
         dac.notes.forEach { add("  · $it") }
     }

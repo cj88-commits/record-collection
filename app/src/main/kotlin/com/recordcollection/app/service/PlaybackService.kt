@@ -72,7 +72,6 @@ class PlaybackService : MediaSessionService() {
     private var usbEventReceiver: BroadcastReceiver? = null
     @Volatile private var exclusiveUsbEnabled = false
     @Volatile private var fixedVolume = false
-    @Volatile private var androidBitPerfect = false
 
     // ─── Scrobble state ───────────────────────────────────────────────────────
     private var scrobblingEnabled = false
@@ -102,7 +101,6 @@ class PlaybackService : MediaSessionService() {
             }
         }
         serviceScope.launch {
-            app.playbackConfigStore.androidBitPerfect.collect { androidBitPerfect = it }
         }
         serviceScope.launch {
             app.playbackConfigStore.fixedVolume.collect { fixed ->
@@ -147,7 +145,7 @@ class PlaybackService : MediaSessionService() {
                 addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED)
                 addAction("com.recordcollection.app.USB_PERMISSION")
             }
-            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(it, f, Context.RECEIVER_EXPORTED) else registerReceiver(it, f)
+            androidx.core.content.ContextCompat.registerReceiver(this, it, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         }
 
         // Observe scrobbling preference reactively so toggling in Settings takes effect immediately.
@@ -246,7 +244,6 @@ class PlaybackService : MediaSessionService() {
                     .build(),
             ) { exclusiveUsbEnabled }.also {
                 it.fixedVolumeProvider = { fixedVolume }
-                it.androidBitPerfectProvider = { androidBitPerfect }
             }
         }
 

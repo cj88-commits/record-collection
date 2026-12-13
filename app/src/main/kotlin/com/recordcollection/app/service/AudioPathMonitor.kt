@@ -28,12 +28,6 @@ data class UsbDacInfo(
     val sampleRates: List<Int>,      // empty = device reports "any"/unknown
     val encodings: List<String>,
     val channelCounts: List<Int>,
-    /** API 34+: formats the platform can pass through without mixing/resampling. */
-    val bitPerfectModes: List<String>,
-    /** API 34+: true if a bit-perfect preferred mixer config is currently set. */
-    val bitPerfectActive: Boolean,
-    /** Every mixer config Android reports for the device, with its behavior (diagnostics). */
-    val allMixerModes: List<String> = emptyList(),
     /** Raw platform audio profiles (API 31+): "enc @ rates [flags]". */
     val profiles: List<String> = emptyList(),
     /** Errors/notes from the capability queries. */
@@ -70,8 +64,6 @@ data class AudioPathInfo(
     val lastGlitchAtMs: Long = 0L,
     /** Plain-language reason the current track isn't using exclusive mode, if exclusive is requested. */
     val fallbackReason: String? = null,
-    /** Android's own bit-perfect mixer route to the DAC is set up for the current track. */
-    val androidBitPerfect: Boolean = false,
     /** Bits per sample on the USB wire while exclusive output is active. */
     val wireBits: Int = 24,
 ) {
@@ -94,6 +86,7 @@ object AudioPathMonitor {
         _info.value = AudioPathInfo()
     }
 
+    @OptIn(UnstableApi::class)
     fun encodingName(encoding: Int): String? = when (encoding) {
         C.ENCODING_PCM_8BIT -> "8-bit"
         C.ENCODING_PCM_16BIT -> "16-bit"
@@ -189,8 +182,7 @@ class UsbDacManager(context: Context) {
         AudioPathMonitor.update { it.copy(usbDac = dacInfo, routedToUsb = routedToUsb) }
         Timber.tag("[Audio]").i(
             "USB DAC: %s routedToUsb=%b", dacInfo?.let { d ->
-                "${d.name} rates=${d.sampleRates} enc=${d.encodings} ch=${d.channelCounts} " +
-                    "bitPerfect=${d.bitPerfectModes} active=${d.bitPerfectActive}"
+                "${d.name} rates=${d.sampleRates} enc=${d.encodings} ch=${d.channelCounts} "
             } ?: "none", routedToUsb,
         )
     }
@@ -213,29 +205,7 @@ class UsbDacManager(context: Context) {
     }
 
     private fun describe(device: AudioDeviceInfo): UsbDacInfo {
-        var modes = emptyList<String>()
-        var allModes = emptyList<String>()
-        var active = false
         val notes = mutableListOf<String>("SDK ${Build.VERSION.SDK_INT}, device type ${device.type}")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            try {
-                val all = audioManager.getSupportedMixerAttributes(device)
-                notes += "getSupportedMixerAttributes returned ${all.size} entries"
-                allModes = all.map {
-                    "${it.format.describe()} behavior=${it.mixerBehavior}"
-                }
-                modes = all
-                    .filter { it.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
-                    .map { it.format.describe() }
-                active = audioManager.getPreferredMixerAttributes(mediaAttributes, device)
-                    ?.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
-            } catch (e: Throwable) {
-                Timber.tag("[Audio]").w(e, "Mixer attribute query failed")
-                notes += "Mixer query failed: ${e.javaClass.simpleName}: ${e.message}"
-            }
-        } else {
-            notes += "Mixer attributes need API 34"
-        }
         val profiles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 device.audioProfiles.map { p ->
@@ -252,9 +222,6 @@ class UsbDacManager(context: Context) {
             sampleRates = device.sampleRates.sorted(),
             encodings = device.encodings.toList().mapNotNull { AudioPathMonitor.encodingName(it) }.distinct(),
             channelCounts = device.channelCounts.sorted(),
-            bitPerfectModes = modes,
-            bitPerfectActive = active,
-            allMixerModes = allModes,
             profiles = profiles,
             notes = notes,
         )

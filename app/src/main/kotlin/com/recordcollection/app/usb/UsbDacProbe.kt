@@ -79,8 +79,7 @@ object UsbDacProbe {
             }
         }
         val filter = IntentFilter(ACTION)
-        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else app.registerReceiver(receiver, filter)
+        androidx.core.content.ContextCompat.registerReceiver(app, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         // Must be mutable: the system adds EXTRA_PERMISSION_GRANTED to the intent.
         val pi = PendingIntent.getBroadcast(
             app, 0, Intent(ACTION).setPackage(app.packageName),

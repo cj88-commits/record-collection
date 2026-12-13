@@ -50,14 +50,14 @@ import kotlinx.coroutines.delay
  * Everything about USB DAC output in one card: the connected DAC, the exclusive switch and the
  * volume behaviour. Diagnostics live one tap away under Advanced.
  */
+// produceState is assigned inside its lambdas; lint cannot see that through the loop/if.
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 fun AudioOutputSection(
     exclusiveEnabled: Boolean,
     fixedVolume: Boolean,
     onExclusiveChange: (Boolean) -> Unit,
     onFixedVolumeChange: (Boolean) -> Unit,
-    androidBitPerfect: Boolean,
-    onAndroidBitPerfectChange: (Boolean) -> Unit,
     onOpenDiagnostics: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -146,31 +146,6 @@ fun AudioOutputSection(
                 )
             }
 
-            // ── Android's own bit-perfect route (Android 14+) ─────────────────
-            val needsAndroidRoute = caps?.let { !it.usable } == true
-            if (android.os.Build.VERSION.SDK_INT >= 34 && needsAndroidRoute) {
-                Divider()
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                        Text("Bit-perfect via Android (experimental)", fontSize = 14.sp, color = Color.White)
-                        Text(
-                            "Exclusive mode can't drive this DAC. Asks Android to pass audio " +
-                                "to the DAC without mixing or resampling. It only applies when Android and the DAC agree on the format.",
-                            fontSize = 12.sp, color = AppColor.TextSecondary, lineHeight = 17.sp,
-                        )
-                    }
-                    Switch(
-                        checked = androidBitPerfect,
-                        onCheckedChange = onAndroidBitPerfectChange,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.Black, checkedTrackColor = Color.White,
-                            uncheckedThumbColor = AppColor.TextSecondary, uncheckedTrackColor = AppColor.Surface,
-                            uncheckedBorderColor = AppColor.TextTertiary,
-                        ),
-                    )
-                }
-            }
-
             // ── Volume ──────────────────────────────────────────────────────
             if (exclusiveEnabled) {
                 Divider()
@@ -240,12 +215,12 @@ fun AudioOutputSection(
     }
 }
 
-/** "UAC1 · 44.1 · 48 · 96 kHz · 16 · 24-bit · stereo", from what the DAC reports. */
+/** "UAC2 · 44.1 · 48 · 96 kHz · 16 · 24-bit · stereo", from what the DAC reports. */
 private fun dacLine(caps: com.recordcollection.app.usb.DacCaps): String {
     if (!caps.usable) return "USB Audio Class ${caps.uacVersion}, but no stereo 16- or 24-bit mode. It plays through Android."
     val rates = caps.allRates.sorted().joinToString(" · ") { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) }
     val depths = listOfNotNull(16.takeIf { caps.rates16.isNotEmpty() }, 24.takeIf { caps.rates24.isNotEmpty() }).joinToString(" · ")
-    return "UAC1 · $rates kHz · $depths-bit · stereo"
+    return "UAC${caps.uacVersion} · $rates kHz · $depths-bit · stereo"
 }
 
 @Composable

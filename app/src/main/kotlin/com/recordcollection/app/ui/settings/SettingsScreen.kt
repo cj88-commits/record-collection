@@ -152,8 +152,6 @@ fun SettingsScreen(
                 fixedVolume = state.fixedVolume,
                 onExclusiveChange = viewModel::setExclusiveUsbEnabled,
                 onFixedVolumeChange = viewModel::setFixedVolume,
-                androidBitPerfect = state.androidBitPerfect,
-                onAndroidBitPerfectChange = viewModel::setAndroidBitPerfect,
                 onOpenDiagnostics = onOpenDiagnostics,
             )
 

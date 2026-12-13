@@ -19,7 +19,6 @@ class PlaybackConfigStore(private val context: Context) {
         val SCROBBLING_ENABLED = booleanPreferencesKey("scrobbling_enabled")
         val EXCLUSIVE_USB_ENABLED = booleanPreferencesKey("exclusive_usb_enabled")
         val FIXED_VOLUME = booleanPreferencesKey("exclusive_fixed_volume")
-        val ANDROID_BIT_PERFECT = booleanPreferencesKey("android_bit_perfect")
     }
 
     val scrobblingEnabled: Flow<Boolean> = context.playbackConfigDataStore.data.map { prefs ->
@@ -35,15 +34,6 @@ class PlaybackConfigStore(private val context: Context) {
         prefs[Keys.FIXED_VOLUME] ?: false
     }
 
-    /** Experimental: ask Android (14+) for its own bit-perfect route to the DAC when exclusive mode can't be used. */
-    val androidBitPerfect: Flow<Boolean> = context.playbackConfigDataStore.data.map { prefs ->
-        prefs[Keys.ANDROID_BIT_PERFECT] ?: false
-    }
-
-    suspend fun setAndroidBitPerfect(enabled: Boolean) {
-        Timber.tag("[DB]").d("Setting androidBitPerfect=%b", enabled)
-        context.playbackConfigDataStore.edit { prefs -> prefs[Keys.ANDROID_BIT_PERFECT] = enabled }
-    }
 
     suspend fun setFixedVolume(fixed: Boolean) {
         Timber.tag("[DB]").d("Setting fixedVolume=%b", fixed)

@@ -89,75 +89,8 @@ fun BrowseChip(
 }
 
 /** A chip that opens a menu of options. [selected] == null means "all". */
-@Composable
-fun <T> MenuChip(
-    title: String,
-    selected: T?,
-    options: List<T>,
-    optionLabel: (T) -> String,
-    allLabel: String,
-    onSelect: (T?) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        BrowseChip(
-            label = selected?.let(optionLabel) ?: title,
-            active = selected != null,
-            dropdown = true,
-            onClick = { open = true },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(allLabel) }, onClick = { onSelect(null); open = false })
-            options.forEach { opt ->
-                DropdownMenuItem(text = { Text(optionLabel(opt)) }, onClick = { onSelect(opt); open = false })
-            }
-        }
-    }
-}
-
-// ─── Find ─────────────────────────────────────────────────────────────────────
-
-/** Filters the current list as you type. Not a global search. */
-@Composable
-fun FindField(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(Icons.Filled.Search, contentDescription = null, tint = AppColor.TextSecondary, modifier = Modifier.size(18.dp))
-        Box(modifier = Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text("Title or artist", color = AppColor.TextTertiary, fontSize = 14.sp)
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                cursorBrush = SolidColor(Color.White),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
-        }
-        Icon(
-            Icons.Filled.Close,
-            contentDescription = "Close find",
-            tint = AppColor.TextSecondary,
-            modifier = Modifier.size(18.dp).clickable { onQuery(""); onClose() },
-        )
-    }
-}
-
-// ─── Edge scrubber ────────────────────────────────────────────────────────────
-
 /** "1980s" → "80", "Unknown" → "?". Letters stay as they are. */
+
 internal fun railLabel(label: String): String = when {
     label.length == 5 && label.endsWith("s") && label.take(4).all(Char::isDigit) -> label.substring(2, 4)
     label == "Unknown" -> "?"

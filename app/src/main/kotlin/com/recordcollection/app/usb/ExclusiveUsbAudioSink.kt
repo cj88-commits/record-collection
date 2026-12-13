@@ -33,9 +33,6 @@ class ExclusiveUsbAudioSink(
     /** Set by the service: true = ignore the phone volume and send at 100%. */
     var fixedVolumeProvider: () -> Boolean = { false }
 
-    /** Set by the service: the experimental Android bit-perfect route is switched on. */
-    var androidBitPerfectProvider: () -> Boolean = { false }
-
     private val out = UsbAudioOutput()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -96,72 +93,6 @@ class ExclusiveUsbAudioSink(
         if (reason != lastReason) { lastReason = reason; UsbLog.log("sink: not exclusive — $reason") }
         return false
     }
-
-    // ── Android's bit-perfect mixer route (API 34+) ──────────────────────────────
-
-    private val mediaAttributes = android.media.AudioAttributes.Builder()
-        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-        .build()
-    private var bitPerfectDevice: android.media.AudioDeviceInfo? = null
-
-    private fun usbOutputDevice() = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
-        it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
-            it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
-            it.type == android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY
-    }
-
-    private fun clearAndroidBitPerfect() {
-        val dev = bitPerfectDevice ?: return
-        bitPerfectDevice = null
-        if (android.os.Build.VERSION.SDK_INT >= 34) runCatching { audioManager.clearPreferredMixerAttributes(mediaAttributes, dev) }
-    }
-
-    /**
-     * Asks Android to carry this track to the DAC without mixing or resampling. True only when the
-     * platform accepted a bit-perfect mixer configuration that matches the track exactly.
-     */
-    private fun requestAndroidBitPerfect(format: Format): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < 34 || !androidBitPerfectProvider() || !isUsbPresentForBitPerfect()) {
-            clearAndroidBitPerfect(); return false
-        }
-        if (format.sampleMimeType != MimeTypes.AUDIO_RAW || format.channelCount != 2) { clearAndroidBitPerfect(); return false }
-        val wanted = when (format.pcmEncoding) {
-            C.ENCODING_PCM_16BIT -> android.media.AudioFormat.ENCODING_PCM_16BIT
-            C.ENCODING_PCM_24BIT -> android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED
-            C.ENCODING_PCM_32BIT -> android.media.AudioFormat.ENCODING_PCM_32BIT
-            C.ENCODING_PCM_FLOAT -> android.media.AudioFormat.ENCODING_PCM_FLOAT
-            else -> { clearAndroidBitPerfect(); return false }
-        }
-        return try {
-            val dev = usbOutputDevice() ?: return false
-            val match = audioManager.getSupportedMixerAttributes(dev).firstOrNull {
-                it.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
-                    it.format.sampleRate == format.sampleRate && it.format.encoding == wanted
-            }
-            if (match == null) {
-                val all = audioManager.getSupportedMixerAttributes(dev)
-                UsbLog.log("android bit-perfect: supported mixer attrs (${all.size}): " +
-                    all.joinToString { "b=${it.mixerBehavior} ${it.format.sampleRate}/${it.format.encoding}" })
-                UsbLog.log("android bit-perfect: no mixer config for ${format.sampleRate} Hz enc=$wanted")
-                clearAndroidBitPerfect()
-                lastHuman = "Android offers no bit-perfect mode for ${khz(format.sampleRate)} on ${dacName()}."
-                false
-            } else {
-                val ok = audioManager.setPreferredMixerAttributes(mediaAttributes, dev, match)
-                val now = audioManager.getPreferredMixerAttributes(mediaAttributes, dev)
-                val on = ok && now?.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
-                UsbLog.log("android bit-perfect: set=$ok active=$on for ${format.sampleRate} Hz enc=$wanted")
-                if (on) bitPerfectDevice = dev
-                on
-            }
-        } catch (e: Throwable) {
-            UsbLog.log("android bit-perfect failed: ${e.javaClass.simpleName}: ${e.message}")
-            false
-        }
-    }
-
-    private fun isUsbPresentForBitPerfect() = usbOutputDevice() != null
 
     private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(hz / 1000.0)} kHz"
     private fun dacName() = AudioPathMonitor.info.value.usbDac?.name ?: "your DAC"
@@ -236,7 +167,6 @@ class ExclusiveUsbAudioSink(
             }
             val continuing = same && usbActive && out.isStreaming
             usbActive = true
-            clearAndroidBitPerfect()
             UsbLog.log(if (continuing) "sink: EXCLUSIVE continues (gapless, same format)" else "sink: EXCLUSIVE active")
             inEncoding = inputFormat.pcmEncoding
             rate = inputFormat.sampleRate
@@ -253,8 +183,6 @@ class ExclusiveUsbAudioSink(
             val wasUsb = usbActive || out.isStreaming
             if (wasUsb) { closeUsb(); publish(null, null) }
             usbActive = false
-            val bitPerfect = requestAndroidBitPerfect(inputFormat)
-            AudioPathMonitor.update { it.copy(androidBitPerfect = bitPerfect) }
             super.configure(inputFormat, specifiedBufferSize, outputChannels)
             if (wasUsb) syncNormalPlayState()
             val reason = if (isEnabled()) lastHuman else null
@@ -507,7 +435,6 @@ class ExclusiveUsbAudioSink(
 
     override fun release() {
         UsbLog.log("sink.release")
-        clearAndroidBitPerfect()
         closeUsb()
         super.release()
     }

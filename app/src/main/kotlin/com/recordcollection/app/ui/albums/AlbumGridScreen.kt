@@ -482,32 +482,6 @@ private fun SortBar(
     }
 }
 
-// ─── Filter empty state ───────────────────────────────────────────────────────
-
-@Composable
-private fun FilterEmptyState(
-    icon: @Composable () -> Unit,
-    message: String,
-    sortBar: @Composable () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        sortBar()
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                icon()
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.5f),
-                )
-            }
-        }
-    }
-}
-
 // ─── Banners ──────────────────────────────────────────────────────────────────
 
 @Composable

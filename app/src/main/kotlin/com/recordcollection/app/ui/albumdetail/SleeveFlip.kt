@@ -89,6 +89,7 @@ fun SleeveFlip(
  * ones the album page doesn't already show (the page has title, artist, year, track count and runtime).
  */
 @Composable
+@Suppress("ProduceStateDoesNotAssignValue")
 fun BackOfSleeve(
     album: AlbumEntity?,
     songs: List<SongEntity>,

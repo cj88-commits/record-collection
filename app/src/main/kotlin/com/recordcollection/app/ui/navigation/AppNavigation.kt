@@ -178,7 +178,7 @@ fun AppNavigation() {
                 val isFirstLaunch = backStackEntry.arguments?.getBoolean("firstLaunch") ?: false
                 // Remember the Settings entry once — calling getBackStackEntry during the exit
                 // animation (after Settings is popped) throws IllegalArgumentException.
-                val settingsEntry = remember(navController) {
+                val settingsEntry = remember(backStackEntry) {
                     navController.getBackStackEntry(Screen.Settings.route)
                 }
                 val vm: SettingsViewModel = viewModel(settingsEntry, factory = SettingsViewModelFactory(context))
@@ -337,7 +337,7 @@ private fun AppBottomBar(
                     restoreState = true
                 }
             },
-            icon = { NavIcon(Icons.Filled.Album, "Records", currentRoute == Screen.Albums.route) },
+            icon = { Icon(Icons.Filled.Album, contentDescription = "Records") },
             label = { Text("Records") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = AppColor.Purple,
@@ -356,7 +356,7 @@ private fun AppBottomBar(
                     restoreState = true
                 }
             },
-            icon = { NavIcon(Icons.Filled.Person, "Artists", currentRoute == Screen.Artists.route) },
+            icon = { Icon(Icons.Filled.Person, contentDescription = "Artists") },
             label = { Text("Artists") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = AppColor.Purple,
@@ -379,7 +379,7 @@ private fun AppBottomBar(
                     }
                 }
             },
-            icon = { NavIcon(Icons.Filled.Unarchive, "Pull", currentRoute == Screen.Pull.route) },
+            icon = { Icon(Icons.Filled.Unarchive, contentDescription = "Pull") },
             label = { Text("Pull") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = AppColor.Purple,
@@ -398,7 +398,7 @@ private fun AppBottomBar(
                     restoreState = true
                 }
             },
-            icon = { NavIcon(Icons.Filled.Headphones, "Curate", currentRoute == Screen.Curate.route) },
+            icon = { Icon(Icons.Filled.Headphones, contentDescription = "Curate") },
             label = { Text("Curate") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = AppColor.Purple,
@@ -439,10 +439,4 @@ private fun DacConnectedPrompt(snackbarHostState: SnackbarHostState) {
             app.playbackConfigStore.setExclusiveUsbEnabled(true)
         }
     }
-}
-
-/** Nav icon with a short white marker above it when selected (no pill). */
-@Composable
-private fun NavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, @Suppress("UNUSED_PARAMETER") selected: Boolean) {
-    Icon(icon, contentDescription = description)
 }
