@@ -28,6 +28,9 @@ object AppColor {
     val TextSecondary = Color(0xFF8C8C8C)
     val TextTertiary = Color(0xFF555555)
     val Accent = Color(0xFFFFFFFF)
+
+    /** The record label from the app icon. The one colour of the app chrome: marks what is live. */
+    val Purple = Color(0xFF9080CC)
     val Success = Color(0xFF4CAF50)
     val Warning = Color(0xFFFF9800)
     val Error = Color(0xFFF44336)

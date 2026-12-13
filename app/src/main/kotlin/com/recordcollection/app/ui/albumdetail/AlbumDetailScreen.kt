@@ -430,7 +430,7 @@ fun AlbumDetailScreen(
                             .padding(32.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(color = Color.White)
+                        com.recordcollection.app.ui.common.RecordSpinner(size = 48.dp)
                     }
                 }
             }

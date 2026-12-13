@@ -76,7 +76,7 @@ fun MiniPlayer(
                     modifier = Modifier
                         .fillMaxWidth(progress.coerceIn(0f, 1f))
                         .fillMaxHeight()
-                        .background(AppColor.Accent),
+                        .background(AppColor.Purple),
                 )
             }
             Row(
@@ -98,6 +98,8 @@ fun MiniPlayer(
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
+                RecordSpinner(size = 14.dp, spinning = state.isPlaying)
+                Spacer(modifier = Modifier.width(8.dp))
 
                 // Song info with right-edge fade for long titles
                 Box(modifier = Modifier.weight(1f)) {

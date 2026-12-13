@@ -283,7 +283,7 @@ fun AlbumGridScreen(
                 !state.hasAlbums && isSyncing -> {
                     // SINGLE SPINNER — do not add additional loading indicators
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Color.White)
+                        com.recordcollection.app.ui.common.RecordSpinner(size = 48.dp)
                     }
                 }
 

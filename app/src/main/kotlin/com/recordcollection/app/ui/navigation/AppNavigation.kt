@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.recordcollection.app.ui.theme.AppColor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -145,10 +146,13 @@ fun AppNavigation() {
 
                 if (isFirstLaunch) {
                     LaunchedEffect(Unit) {
-                        if (serverConfigStore.serverConfig.first().isConfigured) {
+                        val configured = serverConfigStore.serverConfig.first().isConfigured
+                        if (!configured) com.recordcollection.app.StartupGate.ready = true
+                        if (configured) {
                             navController.navigate(Screen.Albums.route) {
                                 popUpTo(Screen.Settings.route) { inclusive = true }
                             }
+                            com.recordcollection.app.StartupGate.ready = true
                         }
                     }
                 }
@@ -336,8 +340,8 @@ private fun AppBottomBar(
             icon = { NavIcon(Icons.Filled.Album, "Records", currentRoute == Screen.Albums.route) },
             label = { Text("Records") },
             colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = Color.White,
-                selectedTextColor = Color.White,
+                selectedIconColor = AppColor.Purple,
+                selectedTextColor = AppColor.Purple,
                 unselectedIconColor = Color(0xFF8C8C8C),
                 unselectedTextColor = Color(0xFF8C8C8C),
                 indicatorColor = Color.Transparent,
@@ -355,8 +359,8 @@ private fun AppBottomBar(
             icon = { NavIcon(Icons.Filled.Person, "Artists", currentRoute == Screen.Artists.route) },
             label = { Text("Artists") },
             colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = Color.White,
-                selectedTextColor = Color.White,
+                selectedIconColor = AppColor.Purple,
+                selectedTextColor = AppColor.Purple,
                 unselectedIconColor = Color(0xFF8C8C8C),
                 unselectedTextColor = Color(0xFF8C8C8C),
                 indicatorColor = Color.Transparent,
@@ -378,8 +382,8 @@ private fun AppBottomBar(
             icon = { NavIcon(Icons.Filled.Unarchive, "Pull", currentRoute == Screen.Pull.route) },
             label = { Text("Pull") },
             colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = Color.White,
-                selectedTextColor = Color.White,
+                selectedIconColor = AppColor.Purple,
+                selectedTextColor = AppColor.Purple,
                 unselectedIconColor = Color(0xFF8C8C8C),
                 unselectedTextColor = Color(0xFF8C8C8C),
                 indicatorColor = Color.Transparent,
@@ -397,8 +401,8 @@ private fun AppBottomBar(
             icon = { NavIcon(Icons.Filled.Headphones, "Curate", currentRoute == Screen.Curate.route) },
             label = { Text("Curate") },
             colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = Color.White,
-                selectedTextColor = Color.White,
+                selectedIconColor = AppColor.Purple,
+                selectedTextColor = AppColor.Purple,
                 unselectedIconColor = Color(0xFF8C8C8C),
                 unselectedTextColor = Color(0xFF8C8C8C),
                 indicatorColor = Color.Transparent,
@@ -439,17 +443,6 @@ private fun DacConnectedPrompt(snackbarHostState: SnackbarHostState) {
 
 /** Nav icon with a short white marker above it when selected (no pill). */
 @Composable
-private fun NavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, selected: Boolean) {
-    Box(contentAlignment = Alignment.TopCenter) {
-        Icon(icon, contentDescription = description)
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .offset(y = (-8).dp)
-                    .width(18.dp)
-                    .height(2.dp)
-                    .background(Color.White, RoundedCornerShape(1.dp)),
-            )
-        }
-    }
+private fun NavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, @Suppress("UNUSED_PARAMETER") selected: Boolean) {
+    Icon(icon, contentDescription = description)
 }

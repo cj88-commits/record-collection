@@ -4,4 +4,10 @@
         <item name="android:windowBackground">@color/colorBackground</item>
         <item name="android:colorBackground">@color/colorBackground</item>
     </style>
+
+    <style name="Theme.RecordCollection.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/colorBackground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_record</item>
+        <item name="postSplashScreenTheme">@style/Theme.RecordCollection</item>
+    </style>
 </resources>
