@@ -126,6 +126,11 @@ class PlaybackService : MediaSessionService() {
                         if (i.fallbackReason?.startsWith("Allow USB") == true) i.copy(fallbackReason = null) else i
                     }
                 }
+                // A DAC was plugged in: Android forgets USB permission on unplug, so ask again straight away
+                // (instead of the next track silently playing through Android with no prompt).
+                if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED && exclusiveUsbEnabled) {
+                    com.recordcollection.app.usb.UsbDacProbe.requestPermissionOnly(this@PlaybackService)
+                }
                 // The DAC was pulled while it was our output: stop rather than carry on out of the phone
                 // speaker. (Exclusive mode bypasses Android's audio routing, so the usual "becoming noisy"
                 // pause never fires for it.)

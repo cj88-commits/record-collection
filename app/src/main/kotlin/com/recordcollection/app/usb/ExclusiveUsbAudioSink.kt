@@ -185,7 +185,9 @@ class ExclusiveUsbAudioSink(
         }
         if (caps == null) {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastPermissionRequest > 30_000) {
+            // Only ask when a DAC is actually attached; a request with no device does nothing but use up the wait.
+            val dacAttached = UsbDacProbe.dacAccess(context) != UsbDacProbe.DacAccess.NO_DEVICE
+            if (dacAttached && now - lastPermissionRequest > 30_000) {
                 lastPermissionRequest = now
                 UsbLog.log("requesting USB permission for the DAC")
                 UsbDacProbe.requestPermissionOnly(context)
