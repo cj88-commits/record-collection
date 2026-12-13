@@ -18,7 +18,8 @@ It connects to any Subsonic-compatible server, keeps a local catalogue of your r
 - **Records** — flip through the crate one sleeve at a time (Flip) or scan it as a grid. One control: sort by artist, title or year. Sorting ignores a leading "The", "A" or "An" and leading punctuation. A bar under the sleeve jumps by letter or decade.
 - **Pull** — pull a record from the crate. It never offers what you just played, and the line under it states a real fact about the record. Shake the phone for another.
 - **Curate** — a short conversation: it asks for a decade, then a mood, then puts one record in front of you. Moods are guessed from genre for now; real mood tags are planned.
-- **Artist page** — tap an artist name on a record or Now Playing to see their records, oldest to newest.
+- **Artists** — flip through artist photos the same way. Tap one to see their records, oldest to newest. Artists without a photo get an initials tile. Offline, only artists with a downloaded record are listed.
+- **Artist page** — tap an artist name on a record or Now Playing to open the same oldest-to-newest view.
 - **Back of the sleeve** — tap a cover to turn it over: format, bit depth and sample rate, bitrate, size and where it is stored.
 - **Fast covers** — covers are cached on the phone at one size and preloaded ahead of the flip.
 
