@@ -15,12 +15,12 @@ It connects to any Subsonic-compatible server, keeps a local catalogue of your r
 ## Features
 
 **Browsing the collection**
-- **Records** — flip through the crate one sleeve at a time (Flip) or scan it as a grid. Sort by title (default), artist, year, recently played or starred; sorting ignores a leading "The", "A" or "An" and leading punctuation.
-- **Full records filter** — one chip cycles All releases, Full records, and Singles and EPs. Plus genre, decade and a find box.
-- **Letter and decade scrubber** — evenly spaced marks along the edge or bottom bar; tap or drag to jump.
-- **Artists** — one shelf per artist, records oldest to newest, with a letter rail.
-- **Random** — pull a record from the crate. It never offers what you just played, and the line under it states a real fact about the record.
+- **Records** — flip through the crate one sleeve at a time (Flip) or scan it as a grid. One control: sort by artist, title or year. Sorting ignores a leading "The", "A" or "An" and leading punctuation. A bar under the sleeve jumps by letter or decade.
+- **Pull** — pull a record from the crate. It never offers what you just played, and the line under it states a real fact about the record. Shake the phone for another.
+- **Curate** — a short conversation: it asks for a decade, then a mood, then puts one record in front of you. Moods are guessed from genre for now; real mood tags are planned.
+- **Artist page** — tap an artist name on a record or Now Playing to see their records, oldest to newest.
 - **Back of the sleeve** — tap a cover to turn it over: format, bit depth and sample rate, bitrate, size and where it is stored.
+- **Fast covers** — covers are cached on the phone at one size and preloaded ahead of the flip.
 
 **Listening**
 - **Exclusive USB DAC output** — sends audio straight to a USB Audio Class 1 DAC, bypassing Android's mixer. 24-bit where the DAC offers it; a 16-bit file goes untouched to a DAC with only 16-bit modes. Gapless between tracks of the same format.
@@ -110,7 +110,7 @@ Connections over Tailscale (including self-signed certificates on private IP ran
 
 - **Exclusive mode needs a USB Audio Class 1 DAC** (stereo, 16- or 24-bit). USB Audio Class 2 DACs play through Android, or through the experimental Android bit-perfect route on Android 14+.
 - **Bit-perfect needs the phone volume at maximum** (or "Fixed at 100%"); below that the volume is applied in software and the pill says so.
-- **Singles and EPs are detected by a rule** (three tracks or fewer, under 15 minutes, or a tag such as "[Single]" in the title). Compilations are not detected.
+- **Curate moods are provisional** — guessed from the genre tag (or the artist's other records), so only part of the library has one.
 - **No podcasts, no playlists** — music only, and records are played whole.
 - **Transcoding depends on the server** — format and bitrate options for streaming only work if your server supports transcoding.
 
