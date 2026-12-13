@@ -9,7 +9,6 @@ import com.recordcollection.app.data.api.SubsonicApiClient
 import com.recordcollection.app.data.db.AppDatabase
 import com.recordcollection.app.data.db.entity.AlbumEntity
 import com.recordcollection.app.data.db.entity.DownloadState
-import com.recordcollection.app.data.db.entity.RecentlyPlayedEntity
 import com.recordcollection.app.data.datastore.ServerConfigStore
 import com.recordcollection.app.data.network.ConnectivityMonitor
 import com.recordcollection.app.data.repository.SyncErrorType
@@ -46,24 +45,10 @@ sealed class AlbumGridItem {
 
 // ─── UI state ────────────────────────────────────────────────────────────────
 
-/** Narrowing of the crate. Applies on top of whichever sort order is selected. */
-data class BrowseFilters(
-    val genre: String? = null,
-    val decade: Int? = null,
-    val query: String = "",
-    val kind: ReleaseKind = ReleaseKind.ALL,
-) {
-    val isActive: Boolean get() = genre != null || decade != null || query.isNotBlank() || kind != ReleaseKind.ALL
+/** The only narrowing left: one artist, when you arrive from an artist name. */
+data class BrowseFilters(val artistId: String? = null) {
+    val isActive: Boolean get() = artistId != null
 }
-
-/**
- * A single or EP rather than a full record: three tracks or fewer, under 15 minutes,
- * or a title tagged like "[Single]", "(EP)" or "[Digital 45]".
- */
-fun AlbumEntity.isShortRelease(): Boolean =
-    songCount in 1..3 || (duration in 1..899) || SHORT_TAG.containsMatchIn(title)
-
-private val SHORT_TAG = Regex("""[\[(]\s*(single|ep|digital 45|maxi[- ]single|7"|12")\s*[\])]""", RegexOption.IGNORE_CASE)
 
 data class AlbumGridUiState(
     val gridItems: List<AlbumGridItem> = emptyList(),
@@ -71,9 +56,8 @@ data class AlbumGridUiState(
     val onPhoneOnly: Boolean = false,
     /** How many records in the whole library are stored on the phone. */
     val onPhoneCount: Int = 0,
-    /** Distinct genres and decades in the whole library, for the filter menus. */
-    val genres: List<String> = emptyList(),
-    val decades: List<Int> = emptyList(),
+    /** Name of the artist the crate is narrowed to, if any. */
+    val artistName: String? = null,
     val syncState: SyncState = SyncState.IDLE,
     val isOnline: Boolean = true,
 ) {
@@ -102,10 +86,8 @@ class AlbumGridViewModel(
 
     fun setOnPhoneOnly(value: Boolean?) { _onPhoneOverride.value = value }
 
-    // Kept for the life of the process, so the crate stays narrowed when you visit Settings or a record and come back.
-    private val _filters = MutableStateFlow(
-        BrowseSession.filters.copy(kind = runCatching { ReleaseKind.valueOf(prefs.getString(KEY_KIND, null) ?: "") }.getOrDefault(ReleaseKind.ALL)),
-    )
+    // Kept for the life of the process (and set from outside when an artist name is tapped).
+    private val _filters = BrowseSession.filters
     val filters: StateFlow<BrowseFilters> = _filters
 
     /** Covers across: 2 (large), 3 (default) or 4 (dense). Remembered between visits. */
@@ -130,17 +112,7 @@ class AlbumGridViewModel(
         prefs.edit().putInt(KEY_COLUMNS, v).apply()
     }
 
-    fun setGenre(genre: String?) { _filters.value = _filters.value.copy(genre = genre) }
-    fun setDecade(decade: Int?) { _filters.value = _filters.value.copy(decade = decade) }
-    fun setQuery(query: String) { _filters.value = _filters.value.copy(query = query) }
-    fun setKind(kind: ReleaseKind) {
-        _filters.value = _filters.value.copy(kind = kind)
-        prefs.edit().putString(KEY_KIND, kind.name).apply()
-    }
-    fun clearFilters() {
-        _filters.value = BrowseFilters()
-        prefs.edit().putString(KEY_KIND, ReleaseKind.ALL.name).apply()
-    }
+    fun clearFilters() { _filters.value = BrowseFilters() }
 
     val uiState: StateFlow<AlbumGridUiState> = combine(
         // Strip downloadProgress before diffing: progress ticks on every chunk written, which
@@ -149,25 +121,23 @@ class AlbumGridViewModel(
         db.albumDao().observeAll()
             .map { albums -> albums.map { it.copy(downloadProgress = 0) } }
             .distinctUntilChanged(),
-        db.recentlyPlayedDao().observeRecent().distinctUntilChanged(),
         combine(_sortOrder, _filters, onPhoneOnly) { sort, filters, onPhone -> Triple(sort, filters, onPhone) },
         syncRepository.syncState,
         connectivityMonitor.isOnline,
-    ) { albums, recentlyPlayed, view, syncState, isOnline ->
+    ) { albums, view, syncState, isOnline ->
         val (sortOrder, filters, onPhone) = view
         val onPhoneAlbums = albums.filter { it.downloadState == DownloadState.COMPLETE }
         val narrowed = applyFilters(if (onPhone) onPhoneAlbums else albums, filters)
         AlbumGridUiState(
             gridItems = try {
-                buildGridItems(narrowed, recentlyPlayed, sortOrder)
+                buildGridItems(narrowed, sortOrder)
             } catch (e: Exception) {
                 Timber.tag("[UI]").e(e, "buildGridItems crashed for sort=%s", sortOrder)
                 emptyList()
             },
             onPhoneOnly = onPhone,
             onPhoneCount = onPhoneAlbums.size,
-            genres = (if (onPhone) onPhoneAlbums else albums).mapNotNull { it.genre?.trim()?.takeIf(String::isNotEmpty) }.distinct().sortedBy { it.lowercase() },
-            decades = (if (onPhone) onPhoneAlbums else albums).mapNotNull { it.year?.let { y -> (y / 10) * 10 } }.distinct().sorted(),
+            artistName = filters.artistId?.let { id -> albums.firstOrNull { it.artistId == id }?.artistName },
             syncState = syncState,
             isOnline = isOnline,
         )
@@ -186,7 +156,6 @@ class AlbumGridViewModel(
     val isApiClientReady: StateFlow<Boolean> = _isApiClientReady.asStateFlow()
 
     init {
-        viewModelScope.launch { _filters.collect { BrowseSession.filters = it } }
         viewModelScope.launch {
             // A change of connectivity hands control back to the automatic behaviour.
             connectivityMonitor.isOnline.drop(1).collect { _onPhoneOverride.value = null }
@@ -231,19 +200,11 @@ class AlbumGridViewModel(
     fun getScrollPosition(order: AlbumSortOrder): Pair<Int, Int> =
         scrollPositions[order] ?: (0 to 0)
 
-    fun getCoverArtUrl(coverArtId: String, size: Int = 300): String? =
+    fun getCoverArtUrl(coverArtId: String, size: Int = 600): String? =
         apiClient?.getCoverArtUrl(coverArtId, size)
 
-    private fun applyFilters(albums: List<AlbumEntity>, f: BrowseFilters): List<AlbumEntity> {
-        if (!f.isActive) return albums
-        val q = f.query.trim().lowercase()
-        return albums.filter { a ->
-            (f.kind == ReleaseKind.ALL || (a.isShortRelease() == (f.kind == ReleaseKind.SHORT))) &&
-                (f.genre == null || a.genre?.trim().equals(f.genre, ignoreCase = true)) &&
-                (f.decade == null || (a.year != null && (a.year / 10) * 10 == f.decade)) &&
-                (q.isEmpty() || a.title.lowercase().contains(q) || a.artistName.lowercase().contains(q))
-        }
-    }
+    private fun applyFilters(albums: List<AlbumEntity>, f: BrowseFilters): List<AlbumEntity> =
+        if (f.artistId == null) albums else albums.filter { it.artistId == f.artistId }
 
     private fun withSections(sorted: List<AlbumEntity>, section: (AlbumEntity) -> String): List<AlbumGridItem> =
         buildList {
@@ -257,7 +218,6 @@ class AlbumGridViewModel(
 
     private fun buildGridItems(
         albums: List<AlbumEntity>,
-        recentlyPlayed: List<RecentlyPlayedEntity>,
         order: AlbumSortOrder,
     ): List<AlbumGridItem> = when (order) {
 
@@ -296,25 +256,15 @@ class AlbumGridViewModel(
                 }
             }
         }
-
-        AlbumSortOrder.RECENTLY_PLAYED -> {
-            val recentIds = recentlyPlayed.map { it.albumId }
-            val recentSet = recentIds.toHashSet()
-            albums.filter { it.id in recentSet }
-                .sortedBy { recentIds.indexOf(it.id) }
-                .map { AlbumGridItem.Album(it) }
-        }
-
-        AlbumSortOrder.STARRED ->
-            albums.filter { it.starred }
-                .sortedBy { sortKey(it.title) }
-                .map { AlbumGridItem.Album(it) }
     }
 }
 
 /** Process-wide memory of how the crate is narrowed. */
 object BrowseSession {
-    @Volatile var filters: BrowseFilters = BrowseFilters()
+    val filters = MutableStateFlow(BrowseFilters())
+
+    /** Show Records narrowed to one artist (called when an artist name is tapped). */
+    fun showArtist(artistId: String) { filters.value = BrowseFilters(artistId) }
 }
 
 class AlbumGridViewModelFactory(private val context: Context) : ViewModelProvider.Factory {
@@ -334,7 +284,6 @@ class AlbumGridViewModelFactory(private val context: Context) : ViewModelProvide
 private const val KEY_COLUMNS = "album_grid_columns"
 private const val KEY_MODE = "album_browse_mode"
 private const val KEY_SORT = "album_sort_order"
-private const val KEY_KIND = "album_release_kind"
 
 /** How the Albums tab shows the crate: a grid for scanning, or one big sleeve at a time. */
 enum class BrowseMode { GRID, FLIP }

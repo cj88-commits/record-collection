@@ -63,6 +63,8 @@ fun initCoilImageLoader(context: Context, cacheSizeMb: Int = 1024) {
  */
 private fun buildCoilOkHttpClient(): OkHttpClient {
     val builder = OkHttpClient.Builder()
+        // Six covers in flight at once (OkHttp's default is five per host); a fast flip must not queue dozens.
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 6; maxRequests = 12 })
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
             response.newBuilder()

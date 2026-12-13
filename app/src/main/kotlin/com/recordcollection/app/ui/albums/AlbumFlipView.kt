@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import coil3.SingletonImageLoader
+import androidx.compose.ui.platform.LocalContext
+import com.recordcollection.app.ui.common.coverArtImageRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -87,6 +90,27 @@ fun AlbumFlipView(
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }.collect { onPositionChanged(it) }
     }
+    // Warm the covers around wherever the flip comes to rest: a few ahead in the direction of travel,
+    // a couple behind. Same request (and cache key) the sleeves use, so they draw at once on arrival.
+    val appContext = LocalContext.current
+    val latestCoverUrl by androidx.compose.runtime.rememberUpdatedState(coverUrl)
+    LaunchedEffect(pagerState, isOnline) {
+        if (!isOnline) return@LaunchedEffect
+        var last = pagerState.settledPage
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val forward = page >= last
+            last = page
+            val loader = SingletonImageLoader.get(appContext)
+            val list = currentAlbums
+            val ahead = if (forward) 1..5 else -5..-1
+            val behind = if (forward) -2..-1 else 1..2
+            for (d in ahead.toList().let { if (forward) it else it.reversed() } + behind.toList()) {
+                val a = list.getOrNull(page + d) ?: continue
+                val id = a.coverArtId ?: continue
+                coverArtImageRequest(appContext, latestCoverUrl(id), id, true)?.let { loader.enqueue(it) }
+            }
+        }
+    }
     LaunchedEffect(jumpId) {
         if (jumpId > 0) pagerState.scrollToPage(jumpTo.coerceIn(0, currentAlbums.lastIndex))
     }
@@ -136,6 +160,7 @@ fun AlbumFlipView(
                         contentDescription = album.title,
                         modifier = Modifier.fillMaxSize().alpha(if (!isOnline && !onPhone) 0.4f else 1f),
                         isOnline = isOnline,
+                        loadDelayMs = 100,
                     )
                     if (onPhone) {
                         DownloadedMark(Modifier.align(Alignment.BottomEnd).padding(10.dp), size = 22.dp)

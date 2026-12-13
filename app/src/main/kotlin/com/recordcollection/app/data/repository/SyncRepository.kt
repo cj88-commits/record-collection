@@ -161,7 +161,8 @@ class SyncRepository(
         }
     }
 
-    private fun enqueueCoverArtPrefetch() {
+    /** Queue the Wi-Fi-only cover prefetch (no-op if one is already pending; finished covers are disk hits). */
+    fun enqueueCoverArtPrefetch() {
         val request = OneTimeWorkRequestBuilder<CoverArtPrefetchWorker>()
             .setConstraints(
                 Constraints.Builder()

@@ -48,6 +48,8 @@ class RecordCollectionApp : Application() {
         // Heal any download left "in progress" by a job that is no longer running.
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             runCatching { downloadRepository.reconcileStaleStates() }
+            // Top up the on-disk cover cache (new records, or covers evicted since last time).
+            runCatching { syncRepository.enqueueCoverArtPrefetch() }
         }
     }
 

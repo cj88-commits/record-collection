@@ -94,7 +94,7 @@ fun RandomScreen(
         containerColor = DarkBackground,
         topBar = {
             TopAppBar(
-                title = { Text("Random", color = Color.White) },
+                title = { Text("Pull", color = Color.White) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A)),
             )
         },
@@ -238,7 +238,7 @@ fun RandomScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                         state.earlier.forEach { album ->
                             AlbumCoverArt(
-                                coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 300) },
+                                coverArtUrl = album.coverArtId?.let { viewModel.getCoverArtUrl(it, 600) },
                                 coverArtId = album.coverArtId,
                                 contentDescription = album.title,
                                 modifier = Modifier

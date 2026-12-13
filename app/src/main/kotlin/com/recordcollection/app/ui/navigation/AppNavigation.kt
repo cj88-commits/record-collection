@@ -3,9 +3,9 @@ package com.recordcollection.app.ui.navigation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -51,15 +51,13 @@ import com.recordcollection.app.ui.albumdetail.AlbumDetailViewModelFactory
 import com.recordcollection.app.ui.albums.AlbumGridScreen
 import com.recordcollection.app.ui.albums.AlbumGridViewModel
 import com.recordcollection.app.ui.albums.AlbumGridViewModelFactory
+import com.recordcollection.app.ui.albums.BrowseSession
+import com.recordcollection.app.ui.curate.CurateScreen
+import com.recordcollection.app.ui.curate.CurateViewModel
+import com.recordcollection.app.ui.curate.CurateViewModelFactory
 import com.recordcollection.app.ui.random.RandomScreen
 import com.recordcollection.app.ui.random.RandomViewModel
 import com.recordcollection.app.ui.random.RandomViewModelFactory
-import com.recordcollection.app.ui.artistdetail.ArtistDetailScreen
-import com.recordcollection.app.ui.artistdetail.ArtistDetailViewModel
-import com.recordcollection.app.ui.artistdetail.ArtistDetailViewModelFactory
-import com.recordcollection.app.ui.artists.ArtistListScreen
-import com.recordcollection.app.ui.artists.ArtistListViewModel
-import com.recordcollection.app.ui.artists.ArtistListViewModelFactory
 import com.recordcollection.app.ui.common.DarkBackground
 import com.recordcollection.app.ui.common.MiniPlayer
 import com.recordcollection.app.ui.nowplaying.NowPlayingScreen
@@ -72,7 +70,7 @@ import com.recordcollection.app.ui.settings.SettingsViewModelFactory
 import kotlinx.coroutines.flow.first
 
 // Routes for which the bottom navigation bar is visible
-private val tabRoutes = setOf(Screen.Albums.route, Screen.Random.route, Screen.Artists.route)
+private val tabRoutes = setOf(Screen.Albums.route, Screen.Pull.route, Screen.Curate.route)
 
 @Composable
 fun AppNavigation() {
@@ -85,7 +83,7 @@ fun AppNavigation() {
     val showBottomBar = currentRoute in tabRoutes
     val onNowPlaying = currentRoute == Screen.NowPlaying.route
 
-    // Callback updated by the Random composable; invoked when the tab is re-tapped
+    // Callback updated by the Pull composable; invoked when the tab is re-tapped
     var randomReselectCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     // One-time offer to switch exclusive mode on when a DAC is plugged in.
@@ -208,7 +206,7 @@ fun AppNavigation() {
                 )
             }
 
-            composable(Screen.Random.route) {
+            composable(Screen.Pull.route) {
                 val vm: RandomViewModel = viewModel(factory = RandomViewModelFactory(context))
                 LaunchedEffect(vm) { randomReselectCallback = vm::pull }
                 RandomScreen(
@@ -219,13 +217,11 @@ fun AppNavigation() {
                 )
             }
 
-            composable(Screen.Artists.route) {
-                val vm: ArtistListViewModel = viewModel(factory = ArtistListViewModelFactory(context))
-                ArtistListScreen(
+            composable(Screen.Curate.route) {
+                val vm: CurateViewModel = viewModel(factory = CurateViewModelFactory(context))
+                CurateScreen(
                     viewModel = vm,
-                    onArtistClick = { artistId ->
-                        navController.navigate(Screen.ArtistDetail.createRoute(artistId))
-                    },
+                    isOnline = isOnline,
                     onAlbumClick = { albumId, _ ->
                         navController.navigate(Screen.AlbumDetail.createRoute(albumId))
                     },
@@ -242,24 +238,7 @@ fun AppNavigation() {
                     viewModel = vm,
                     playbackViewModel = playbackViewModel,
                     onNavigateUp = { navController.navigateUp() },
-                    onNavigateToArtist = { artistId ->
-                        navController.navigate(Screen.ArtistDetail.createRoute(artistId))
-                    },
-                )
-            }
-
-            composable(
-                route = Screen.ArtistDetail.route,
-                arguments = listOf(navArgument("artistId") { type = NavType.StringType }),
-            ) { backStackEntry ->
-                val artistId = backStackEntry.arguments?.getString("artistId").orEmpty()
-                val vm: ArtistDetailViewModel = viewModel(factory = ArtistDetailViewModelFactory(context, artistId))
-                ArtistDetailScreen(
-                    viewModel = vm,
-                    onAlbumClick = { albumId, _ ->
-                        navController.navigate(Screen.AlbumDetail.createRoute(albumId))
-                    },
-                    onNavigateUp = { navController.navigateUp() },
+                    onNavigateToArtist = { artistId -> showArtistInRecords(navController, artistId) },
                 )
             }
 
@@ -281,9 +260,7 @@ fun AppNavigation() {
                     playbackViewModel = playbackViewModel,
                     isOnline = isOnline,
                     onNavigateUp = { navController.navigateUp() },
-                    onNavigateToArtist = { artistId ->
-                        navController.navigate(Screen.ArtistDetail.createRoute(artistId))
-                    },
+                    onNavigateToArtist = { artistId -> showArtistInRecords(navController, artistId) },
                     onNavigateToAlbum = { albumId ->
                         // Pop NowPlaying first, then navigate to album detail
                         navController.popBackStack()
@@ -293,6 +270,15 @@ fun AppNavigation() {
                 )
             }
         }
+    }
+}
+
+/** Artist names lead into Records, narrowed to that artist. */
+private fun showArtistInRecords(navController: NavController, artistId: String) {
+    BrowseSession.showArtist(artistId)
+    navController.navigate(Screen.Albums.route) {
+        popUpTo(Screen.Albums.route) { inclusive = false }
+        launchSingleTop = true
     }
 }
 
@@ -321,7 +307,7 @@ private fun AppBottomBar(
                     restoreState = true
                 }
             },
-            icon = { NavIcon(Icons.Filled.Home, "Records", currentRoute == Screen.Albums.route) },
+            icon = { NavIcon(Icons.Filled.Album, "Records", currentRoute == Screen.Albums.route) },
             label = { Text("Records") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
@@ -332,20 +318,20 @@ private fun AppBottomBar(
             ),
         )
         NavigationBarItem(
-            selected = currentRoute == Screen.Random.route,
+            selected = currentRoute == Screen.Pull.route,
             onClick = {
-                if (currentRoute == Screen.Random.route) {
+                if (currentRoute == Screen.Pull.route) {
                     onRandomReselect()
                 } else {
-                    navController.navigate(Screen.Random.route) {
+                    navController.navigate(Screen.Pull.route) {
                         popUpTo(Screen.Albums.route) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
                     }
                 }
             },
-            icon = { NavIcon(Icons.Filled.Shuffle, "Random", currentRoute == Screen.Random.route) },
-            label = { Text("Random") },
+            icon = { NavIcon(Icons.Filled.Unarchive, "Pull", currentRoute == Screen.Pull.route) },
+            label = { Text("Pull") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,
@@ -355,16 +341,16 @@ private fun AppBottomBar(
             ),
         )
         NavigationBarItem(
-            selected = currentRoute == Screen.Artists.route,
+            selected = currentRoute == Screen.Curate.route,
             onClick = {
-                navController.navigate(Screen.Artists.route) {
+                navController.navigate(Screen.Curate.route) {
                     popUpTo(Screen.Albums.route) { saveState = true }
                     launchSingleTop = true
                     restoreState = true
                 }
             },
-            icon = { NavIcon(Icons.Filled.Person, "Artists", currentRoute == Screen.Artists.route) },
-            label = { Text("Artists") },
+            icon = { NavIcon(Icons.Filled.Headphones, "Curate", currentRoute == Screen.Curate.route) },
+            label = { Text("Curate") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = Color.White,
                 selectedTextColor = Color.White,

@@ -75,7 +75,7 @@ class DownloadsViewModel(
         viewModelScope.launch { repository.cancelDownload(albumId) }
     }
 
-    fun getCoverArtUrl(coverArtId: String, size: Int = 300): String? = apiClient?.getCoverArtUrl(coverArtId, size)
+    fun getCoverArtUrl(coverArtId: String, size: Int = 600): String? = apiClient?.getCoverArtUrl(coverArtId, size)
 
     private fun folderSize(dir: File): Long =
         if (!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
