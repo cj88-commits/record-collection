@@ -13,7 +13,12 @@ data class AudioStreamAlt(
     val interval: Int,
     val feedbackEndpoint: Int?,  // explicit feedback EP (async mode), if any
     val rates: List<Int>,        // UAC1: from descriptor; UAC2: filled via clock query, may be empty
-)
+    val feedbackMaxPacket: Int = 0,
+    val feedbackInterval: Int = 0,
+) {
+    /** wMaxPacketSize without the "extra transactions" bits turned into bytes. */
+    val maxPacketBytes: Int get() = (maxPacketSize and 0x7FF) * (1 + ((maxPacketSize shr 11) and 3))
+}
 
 data class UsbAudioDevice(
     val uacVersion: Int,             // 1 or 2
@@ -48,14 +53,14 @@ object UsbAudioDescriptors {
         var channels = 0; var subslot = 0; var bits = 0
         var rates = emptyList<Int>()
         var outEp = -1; var outMax = 0; var sync = "?"; var interval = 0
-        var fbEp: Int? = null
+        var fbEp: Int? = null; var fbMax = 0; var fbInt = 0
 
         fun flush() {
             if (curClass == CLASS_AUDIO && curSub == SUBCLASS_STREAMING && outEp >= 0 && channels > 0) {
-                alts += AudioStreamAlt(curIf, curAlt, channels, subslot, bits, outEp, outMax, sync, interval, fbEp, rates)
+                alts += AudioStreamAlt(curIf, curAlt, channels, subslot, bits, outEp, outMax, sync, interval, fbEp, rates, fbMax, fbInt)
             }
             channels = 0; subslot = 0; bits = 0; rates = emptyList()
-            outEp = -1; outMax = 0; sync = "?"; interval = 0; fbEp = null
+            outEp = -1; outMax = 0; sync = "?"; interval = 0; fbEp = null; fbMax = 0; fbInt = 0
         }
 
         var p = 0
@@ -102,7 +107,7 @@ object UsbAudioDescriptors {
                         outEp = addr; outMax = raw.u16(p + 4); interval = raw.u8(p + 6)
                         sync = when ((attr shr 2) and 3) { 1 -> "async"; 2 -> "adaptive"; 3 -> "sync"; else -> "none" }
                     } else if (isIso && !isOut) {
-                        fbEp = addr   // iso IN on a streaming alt = feedback endpoint
+                        fbEp = addr; fbMax = raw.u16(p + 4); fbInt = raw.u8(p + 6)   // iso IN on a streaming alt = feedback endpoint
                     }
                 }
             }

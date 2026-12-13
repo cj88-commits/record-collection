@@ -140,6 +140,9 @@ class ExclusiveUsbAudioSink(
                     it.format.sampleRate == format.sampleRate && it.format.encoding == wanted
             }
             if (match == null) {
+                val all = audioManager.getSupportedMixerAttributes(dev)
+                UsbLog.log("android bit-perfect: supported mixer attrs (${all.size}): " +
+                    all.joinToString { "b=${it.mixerBehavior} ${it.format.sampleRate}/${it.format.encoding}" })
                 UsbLog.log("android bit-perfect: no mixer config for ${format.sampleRate} Hz enc=$wanted")
                 clearAndroidBitPerfect()
                 lastHuman = "Android offers no bit-perfect mode for ${khz(format.sampleRate)} on ${dacName()}."

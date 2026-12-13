@@ -128,7 +128,7 @@ fun AudioOutputSection(
                     Text("Exclusive USB mode", fontSize = 14.sp, color = Color.White)
                     Text(
                         "Send audio straight to the DAC, bypassing Android's mixer, so the file reaches it " +
-                            "unchanged. Works with USB Audio Class 1 DACs; others play through Android.",
+                            "unchanged. Works with USB Audio Class 1 and 2 DACs; others play through Android.",
                         fontSize = 12.sp, color = AppColor.TextSecondary, lineHeight = 17.sp,
                     )
                 }
@@ -148,7 +148,7 @@ fun AudioOutputSection(
 
             // ── Android's own bit-perfect route (Android 14+) ─────────────────
             val needsAndroidRoute = caps?.let { !it.usable } == true
-            if (android.os.Build.VERSION.SDK_INT >= 34 && (needsAndroidRoute || androidBitPerfect)) {
+            if (android.os.Build.VERSION.SDK_INT >= 34 && needsAndroidRoute) {
                 Divider()
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
@@ -242,8 +242,7 @@ fun AudioOutputSection(
 
 /** "UAC1 · 44.1 · 48 · 96 kHz · 16 · 24-bit · stereo", from what the DAC reports. */
 private fun dacLine(caps: com.recordcollection.app.usb.DacCaps): String {
-    if (caps.uacVersion == 2) return "USB Audio Class 2. Exclusive mode can't drive this DAC yet; it plays through Android."
-    if (!caps.usable) return "USB Audio Class 1, but no stereo 16- or 24-bit mode. It plays through Android."
+    if (!caps.usable) return "USB Audio Class ${caps.uacVersion}, but no stereo 16- or 24-bit mode. It plays through Android."
     val rates = caps.allRates.sorted().joinToString(" · ") { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) }
     val depths = listOfNotNull(16.takeIf { caps.rates16.isNotEmpty() }, 24.takeIf { caps.rates24.isNotEmpty() }).joinToString(" · ")
     return "UAC1 · $rates kHz · $depths-bit · stereo"

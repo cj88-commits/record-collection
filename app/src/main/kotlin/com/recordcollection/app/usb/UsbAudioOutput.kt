@@ -8,7 +8,7 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import timber.log.Timber
 
-/** What a USB DAC can take over the exclusive path: stereo PCM rates by wire depth (UAC1 only). */
+/** What a USB DAC can take over the exclusive path: stereo PCM rates by wire depth. */
 data class DacCaps(val uacVersion: Int, val rates16: Set<Int>, val rates24: Set<Int>) {
     val usable: Boolean get() = rates16.isNotEmpty() || rates24.isNotEmpty()
     val allRates: Set<Int> get() = rates16 + rates24
@@ -19,6 +19,8 @@ object UsbNative {
     init { System.loadLibrary("usbaudio") }
     external fun nativeReattach(fd: Int, ifno: Int): Int
     external fun nativeRelease(fd: Int, ifno: Int): Int
+    /** USB bus speed: 1 low, 2 full, 3 high, 5 super, 0 unknown. */
+    external fun nativeSpeed(fd: Int): Int
 
     /**
      * Hands the interface back to Android's kernel audio driver after [UsbDeviceConnection.releaseInterface].
@@ -79,26 +81,67 @@ class UsbAudioOutput {
         if (!usb.hasPermission(device)) return "no USB permission (run the probe first)"
         val c = usb.openDevice(device) ?: return "openDevice failed"
         val parsed = UsbAudioDescriptors.parse(c.rawDescriptors)
-        if (parsed == null || parsed.uacVersion != 1) { c.close(); return "only UAC1 DACs supported so far" }
+        if (parsed == null) { c.close(); return "no usable audio streaming mode on this DAC" }
         val bytes = bitDepth / 8
-        val alt = parsed.alts.firstOrNull {
-            it.channels == channels && it.subslotBytes == bytes && it.bitResolution == bitDepth &&
-                (it.rates.isEmpty() || rate in it.rates)
+        val alt = if (parsed.uacVersion == 1) {
+            parsed.alts.firstOrNull {
+                it.channels == channels && it.subslotBytes == bytes && it.bitResolution == bitDepth &&
+                    (it.rates.isEmpty() || rate in it.rates)
+            }
+        } else {
+            // UAC2: the rate belongs to the clock, not the format. Take the narrowest slot that holds the
+            // sample (24-bit audio in a 32-bit slot is carried exactly, in the top bytes).
+            parsed.alts.filter { it.channels == channels && it.bitResolution >= bitDepth && it.subslotBytes >= bytes }
+                .minWithOrNull(compareBy({ it.subslotBytes }, { it.bitResolution }))
         } ?: run { c.close(); return "DAC has no ${bitDepth}-bit/${rate} Hz/${channels}ch format" }
+        val wireSample = alt.subslotBytes
 
         val intf = findInterface(device, alt.interfaceNumber, alt.altSetting)
         val zero = findInterface(device, alt.interfaceNumber, 0)
         if (intf == null) { c.close(); return "interface not found" }
-        if (!c.claimInterface(intf, true)) { c.close(); return "claimInterface failed" }
-        if (!c.setInterface(intf)) { UsbNative.releaseAndRestore(c, listOf(intf)); c.close(); return "setInterface failed" }
-        setSampleRate(c, alt.endpointAddress, rate)
-        // Also take the control interface so snd-usb-audio is fully detached (and can be cleanly
-        // re-probed from interface 0 when we hand the DAC back).
         val ctrlIf = findInterface(device, parsed.controlInterface, 0)
-        val claimedCtrl = ctrlIf != null && c.claimInterface(ctrlIf, true)
-        UsbLog.log("claim control interface ${parsed.controlInterface}: $claimedCtrl")
+        var claimedCtrl = false
+        if (parsed.uacVersion == 2) {
+            // The clock is set through the control interface, so take it first.
+            claimedCtrl = ctrlIf != null && c.claimInterface(ctrlIf, true)
+            UsbLog.log("claim control interface ${parsed.controlInterface}: $claimedCtrl")
+            if (!claimedCtrl) { c.close(); return "could not take the DAC's control interface" }
+        }
+        if (!c.claimInterface(intf, true)) {
+            UsbNative.releaseAndRestore(c, listOfNotNull(if (claimedCtrl) ctrlIf else null)); c.close(); return "claimInterface failed"
+        }
+        val claimedEarly = listOfNotNull(intf, if (claimedCtrl) ctrlIf else null)
+        if (!c.setInterface(intf)) { UsbNative.releaseAndRestore(c, claimedEarly); c.close(); return "setInterface failed" }
+        if (parsed.uacVersion == 2) {
+            val clock = parsed.clockSourceId
+            if (clock == null) { UsbNative.releaseAndRestore(c, claimedEarly); c.close(); return "DAC reports no clock source" }
+            val got = setSampleRateUac2(c, parsed.controlInterface, clock, rate)
+            if (got != rate) {
+                c.setInterface(zero ?: intf); UsbNative.releaseAndRestore(c, claimedEarly); c.close()
+                return "DAC would not switch its clock to $rate Hz (reports $got Hz)"
+            }
+            Thread.sleep(30)   // let the DAC lock its clock before data flows
+        } else {
+            setSampleRate(c, alt.endpointAddress, rate)
+            // Also take the control interface so snd-usb-audio is fully detached (and can be cleanly
+            // re-probed from interface 0 when we hand the DAC back).
+            claimedCtrl = ctrlIf != null && c.claimInterface(ctrlIf, true)
+            UsbLog.log("claim control interface ${parsed.controlInterface}: $claimedCtrl")
+        }
         val claimed = listOfNotNull(intf, if (claimedCtrl) ctrlIf else null)
-        if (!nativeOpen(c.fileDescriptor, alt.endpointAddress, rate, channels * bytes, startPaused)) {
+
+        // Packet timing: UAC1 is full speed (1 packet per ms). UAC2 DACs run high speed, where one
+        // data packet covers 2^(bInterval-1) microframes of 125 µs.
+        val speed = UsbNative.nativeSpeed(c.fileDescriptor)
+        val highSpeed = speed >= 3
+        val unitsPerSec = if (highSpeed) 8000 else 1000
+        val packetsPerSec = unitsPerSec shr (alt.interval - 1).coerceIn(0, 7)
+        val fbEp = alt.feedbackEndpoint ?: 0
+        UsbLog.log("stream: uac${parsed.uacVersion} speed=$speed ${packetsPerSec} pkt/s alt=${alt.altSetting} " +
+            "${alt.bitResolution}-bit in ${alt.subslotBytes}B slots ${alt.syncType} maxPkt=${alt.maxPacketBytes} " +
+            (if (fbEp != 0) "feedback ep 0x${"%02x".format(fbEp)} max ${alt.feedbackMaxPacket} interval ${alt.feedbackInterval}" else "no feedback ep"))
+        if (!nativeOpen(c.fileDescriptor, alt.endpointAddress, rate, channels, bytes, wireSample, startPaused,
+                packetsPerSec, alt.maxPacketBytes, fbEp, alt.feedbackMaxPacket, unitsPerSec)) {
             c.setInterface(zero ?: intf); UsbNative.releaseAndRestore(c, claimed); c.close()
             return "native open failed"
         }
@@ -156,10 +199,24 @@ class UsbAudioOutput {
         Timber.tag("[UsbDac]").d("SET_CUR sample rate %d -> %d", rate, r)
     }
 
+    /** UAC2 SET_CUR(CS_SAM_FREQ_CONTROL) on the clock source, then GET_CUR to confirm. Returns the rate the clock reports. */
+    private fun setSampleRateUac2(c: UsbDeviceConnection, acIface: Int, clockId: Int, rate: Int): Int {
+        val index = (clockId shl 8) or acIface
+        val buf = byteArrayOf(rate.toByte(), (rate shr 8).toByte(), (rate shr 16).toByte(), (rate shr 24).toByte())
+        val r = c.controlTransfer(0x21, 0x01, 0x0100, index, buf, 4, 1000)
+        val back = ByteArray(4)
+        val g = c.controlTransfer(0xA1, 0x01, 0x0100, index, back, 4, 1000)
+        val now = if (g >= 4) (back[0].toInt() and 0xFF) or ((back[1].toInt() and 0xFF) shl 8) or
+            ((back[2].toInt() and 0xFF) shl 16) or ((back[3].toInt() and 0xFF) shl 24) else -1
+        UsbLog.log("UAC2 clock $clockId: SET_CUR $rate -> $r, GET_CUR -> $g ($now Hz)")
+        return now
+    }
+
     private fun findInterface(d: UsbDevice, id: Int, alt: Int): UsbInterface? =
         (0 until d.interfaceCount).map { d.getInterface(it) }.firstOrNull { it.id == id && it.alternateSetting == alt }
 
-    private external fun nativeOpen(fd: Int, ep: Int, rate: Int, frameBytes: Int, paused: Boolean): Boolean
+    private external fun nativeOpen(fd: Int, ep: Int, rate: Int, channels: Int, inSample: Int, outSample: Int, paused: Boolean,
+        packetsPerSec: Int, maxPacket: Int, fbEp: Int, fbPktBytes: Int, unitsPerSec: Int): Boolean
     private external fun nativeWrite(data: ByteArray, off: Int, len: Int, block: Boolean): Int
     private external fun nativeSetPaused(paused: Boolean)
     private external fun nativeSetDraining()
@@ -197,15 +254,34 @@ class UsbAudioOutput {
                 UsbAudioDescriptors.parse(c.rawDescriptors)?.let { d ->
                     fun rates(bits: Int) = d.alts.filter { it.channels == 2 && it.bitResolution == bits && it.subslotBytes == bits / 8 }
                         .flatMap { it.rates }.toSet()
-                    DacCaps(
-                        uacVersion = d.uacVersion,
-                        rates16 = if (d.uacVersion == 1) rates(16) else emptySet(),
-                        rates24 = if (d.uacVersion == 1) rates(24) else emptySet(),
-                    )
+                    if (d.uacVersion == 1) {
+                        DacCaps(1, rates(16), rates(24))
+                    } else {
+                        // UAC2 rates are a property of the clock. Android has already read them from it.
+                        val rates = uac2Rates(context)
+                        val stereo = d.alts.filter { it.channels == 2 }
+                        UsbLog.log("UAC2 DAC: " + stereo.joinToString { "alt${it.altSetting} ${it.bitResolution}b/${it.subslotBytes}B ${it.syncType} fb=${it.feedbackEndpoint}" } +
+                            " rates=$rates clock=${d.clockSourceId}")
+                        DacCaps(
+                            2,
+                            if (stereo.any { it.bitResolution >= 16 }) rates else emptySet(),
+                            if (stereo.any { it.bitResolution >= 24 }) rates else emptySet(),
+                        )
+                    }
                 }
             } finally { c.close() }
             cachedFor = key; cachedCaps = caps
             return caps
+        }
+
+        /** Sample rates Android reports for the connected USB DAC. */
+        private fun uac2Rates(context: Context): Set<Int> {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            val dev = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            val r = dev?.sampleRates?.toSet().orEmpty()
+            return if (r.isNotEmpty()) r else setOf(44100, 48000, 88200, 96000, 176400, 192000)
         }
 
         /** Sample rates the DAC accepts as 24-bit stereo, or empty. */

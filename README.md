@@ -24,7 +24,7 @@ It connects to any Subsonic-compatible server, keeps a local catalogue of your r
 - **Fast covers** — covers are cached on the phone at one size and preloaded ahead of the flip.
 
 **Listening**
-- **Exclusive USB DAC output** — sends audio straight to a USB Audio Class 1 DAC, bypassing Android's mixer. 24-bit where the DAC offers it; a 16-bit file goes untouched to a DAC with only 16-bit modes. Gapless between tracks of the same format.
+- **Exclusive USB DAC output** — sends audio straight to a USB Audio Class 1 or 2 DAC, bypassing Android's mixer. 24-bit where the DAC offers it (a 16-bit file goes untouched to a DAC with only 16-bit modes), and the DAC's own clock sets the pace. Gapless between tracks of the same format.
 - **Honest signal path** — the pill on Now Playing says Bit-perfect, Exclusive, or Android audio, and the sheet behind it shows each step (source, decoder, volume, output) and why. Settings shows the rates and bit depths your DAC actually reports.
 - **Bit-perfect via Android (experimental)** — on Android 14+, for DACs exclusive mode cannot drive, asks Android for its own bit-perfect mixer route.
 - **Pauses when the DAC is unplugged** instead of carrying on out of the speaker.
@@ -109,7 +109,7 @@ Connections over Tailscale (including self-signed certificates on private IP ran
 
 ## Known limitations
 
-- **Exclusive mode needs a USB Audio Class 1 DAC** (stereo, 16- or 24-bit). USB Audio Class 2 DACs play through Android, or through the experimental Android bit-perfect route on Android 14+.
+- **Exclusive mode needs a standard USB Audio DAC** (Class 1 or 2, stereo, 16- or 24-bit). Class 2 is tested on a Fosi DS2 up to 48 kHz; a DAC that is neither plays through Android, or through the experimental Android bit-perfect route on Android 14+, which many phones do not support.
 - **Bit-perfect needs the phone volume at maximum** (or "Fixed at 100%"); below that the volume is applied in software and the pill says so.
 - **Curate moods are provisional** — guessed from the genre tag (or the artist's other records), so only part of the library has one.
 - **No podcasts, no playlists** — music only, and records are played whole.

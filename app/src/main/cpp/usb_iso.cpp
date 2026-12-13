@@ -20,8 +20,11 @@
 
 namespace {
 
-constexpr int kPacketsPerUrb = 8;     // 8 ms of audio per URB
+constexpr int kMaxPacketsPerUrb = 64; // 8 ms of audio per URB: 8 packets at 1 kHz, 64 at 8 kHz
 constexpr int kUrbCount = 8;          // 64 ms in flight
+constexpr int kFbUrbCount = 4;        // feedback (async UAC2) URBs in flight
+constexpr int kFbPackets = 8;
+constexpr int kFbFlag = 0x100;        // usercontext flag: URB belongs to the feedback endpoint
 constexpr int kRingMs = 500;          // ring buffer capacity
 constexpr int kStartMs = 100;         // prefill before the stream starts
 
@@ -29,7 +32,19 @@ struct Stream {
     int fd = -1;
     int ep = 0;
     int rate = 0;
-    int frameBytes = 0;               // channels * bytes per sample
+    int frameBytes = 0;               // wire frame: channels * wire bytes per sample
+    int inFrameBytes = 0;             // frame as written by the player (may be narrower than the wire)
+    int channels = 2;
+    int inSample = 0, outSample = 0;
+    int packetsPerSec = 1000;         // data packets per second (1000 full speed, 8000 high speed)
+    int packetsPerUrb = 8;
+    int maxPacketLimit = 0;           // wMaxPacketSize in bytes (0 = unknown)
+    int fbEp = 0;                     // explicit feedback endpoint (0 = none)
+    int fbPktBytes = 0;
+    int fbUnitsPerPacket = 1;         // (micro)frames covered by one data packet
+    std::atomic<uint64_t> fbQ16{0};   // samples per data packet, Q16.16, from the DAC (0 = none yet)
+    std::atomic<long> fbUpdates{0};
+    uint64_t accQ16 = 0;
 
     // Ring buffer (single producer = JNI writer, single consumer = worker).
     std::vector<uint8_t> ring;
@@ -52,6 +67,8 @@ struct Stream {
 
     struct usbdevfs_urb* urbs[kUrbCount];
     uint8_t* bufs[kUrbCount];
+    struct usbdevfs_urb* fbUrbs[kFbUrbCount] = {nullptr};
+    uint8_t* fbBufs[kFbUrbCount] = {nullptr};
     size_t maxPacketBytes = 0;
     int acc = 0;                      // fractional-frame accumulator (samples per ms = rate/1000)
 };
@@ -72,11 +89,21 @@ void fillUrb(Stream* s, int i) {
     uint8_t* p = s->bufs[i];
     size_t total = 0;
     int real = 0;
+    uint64_t fb = s->fbQ16.load();
     pthread_mutex_lock(&s->mu);
-    for (int k = 0; k < kPacketsPerUrb; k++) {
-        s->acc += s->rate;
-        int frames = s->acc / 1000;
-        s->acc %= 1000;
+    for (int k = 0; k < s->packetsPerUrb; k++) {
+        int frames;
+        if (fb) {                                  // async DAC: follow its feedback value
+            s->accQ16 += fb;
+            frames = (int)(s->accQ16 >> 16);
+            s->accQ16 &= 0xFFFF;
+        } else {
+            s->acc += s->rate;
+            frames = s->acc / s->packetsPerSec;
+            s->acc %= s->packetsPerSec;
+        }
+        if (s->maxPacketLimit > 0 && (size_t)frames * s->frameBytes > (size_t)s->maxPacketLimit)
+            frames = s->maxPacketLimit / s->frameBytes;
         size_t bytes = (size_t)frames * s->frameBytes;
         if (s->paused) {
             memset(p + total, 0, bytes);          // paused: silence, ring untouched
@@ -97,7 +124,7 @@ void fillUrb(Stream* s, int i) {
     u->buffer_length = (int)total;
     s->realFrames[i] = real;
     s->framesConsumed += real;
-    s->packetsSent += kPacketsPerUrb;
+    s->packetsSent += s->packetsPerUrb;
 }
 
 bool submit(Stream* s, int i) {
@@ -106,7 +133,7 @@ bool submit(Stream* s, int i) {
     u->endpoint = (unsigned char)s->ep;
     u->flags = USBDEVFS_URB_ISO_ASAP;
     u->buffer = s->bufs[i];
-    u->number_of_packets = kPacketsPerUrb;
+    u->number_of_packets = s->packetsPerUrb;
     u->usercontext = (void*)(intptr_t)i;
     u->status = 0;
     u->error_count = 0;
@@ -119,6 +146,52 @@ bool submit(Stream* s, int i) {
     return true;
 }
 
+bool submitFb(Stream* s, int i) {
+    struct usbdevfs_urb* u = s->fbUrbs[i];
+    u->type = USBDEVFS_URB_TYPE_ISO;
+    u->endpoint = (unsigned char)s->fbEp;
+    u->flags = USBDEVFS_URB_ISO_ASAP;
+    u->buffer = s->fbBufs[i];
+    u->buffer_length = s->fbPktBytes * kFbPackets;
+    u->number_of_packets = kFbPackets;
+    u->usercontext = (void*)(intptr_t)(kFbFlag | i);
+    u->status = 0;
+    u->error_count = 0;
+    for (int k = 0; k < kFbPackets; k++) {
+        u->iso_frame_desc[k].length = s->fbPktBytes;
+        u->iso_frame_desc[k].actual_length = 0;
+        u->iso_frame_desc[k].status = 0;
+    }
+    while (ioctl(s->fd, USBDEVFS_SUBMITURB, u) < 0) {
+        if (errno == EINTR) continue;
+        LOGE("feedback SUBMITURB failed: %s", strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+void parseFb(Stream* s, struct usbdevfs_urb* u, int i) {
+    uint64_t nominal = ((uint64_t)s->rate << 16) / (uint64_t)s->packetsPerSec;
+    for (int k = 0; k < kFbPackets; k++) {
+        unsigned len = u->iso_frame_desc[k].actual_length;
+        if (len < 3 || u->iso_frame_desc[k].status != 0) continue;
+        const uint8_t* d = s->fbBufs[i] + (size_t)k * s->fbPktBytes;
+        uint64_t q16;
+        if (len >= 4) {                           // high speed: 16.16 samples per microframe
+            uint32_t v = d[0] | (d[1] << 8) | (d[2] << 16) | ((uint32_t)d[3] << 24);
+            q16 = (uint64_t)v * s->fbUnitsPerPacket;
+        } else {                                  // full speed: 10.14 samples per frame
+            uint32_t v = d[0] | (d[1] << 8) | (d[2] << 16);
+            q16 = ((uint64_t)v << 2) * s->fbUnitsPerPacket;
+        }
+        // Ignore anything further than 2 % from the nominal rate: a glitch, not a clock difference.
+        if (q16 > nominal - nominal / 50 && q16 < nominal + nominal / 50) {
+            s->fbQ16.store(q16);
+            s->fbUpdates++;
+        }
+    }
+}
+
 void* workerMain(void* arg) {
     Stream* s = (Stream*)arg;
     // Wait for prefill so playback starts with real audio rather than silence.
@@ -128,7 +201,10 @@ void* workerMain(void* arg) {
         pthread_cond_wait(&s->cv, &s->mu);
     pthread_mutex_unlock(&s->mu);
 
-    int inflight = 0;
+    int inflight = 0, fbInflight = 0;
+    if (!s->stopping && s->fbEp) {
+        for (int i = 0; i < kFbUrbCount; i++) if (submitFb(s, i)) fbInflight++;
+    }
     if (!s->stopping) {
         for (int i = 0; i < kUrbCount; i++) {
             fillUrb(s, i);
@@ -136,7 +212,11 @@ void* workerMain(void* arg) {
             inflight++;
         }
     }
-    while (inflight > 0) {
+    while (inflight > 0 || fbInflight > 0) {
+        if (inflight == 0 && s->stopping) {          // audio is over: cancel feedback and leave
+            for (int i = 0; i < kFbUrbCount; i++) if (s->fbUrbs[i]) ioctl(s->fd, USBDEVFS_DISCARDURB, s->fbUrbs[i]);
+            break;
+        }
         struct usbdevfs_urb* done = nullptr;
         if (ioctl(s->fd, USBDEVFS_REAPURB, &done) < 0) {
             if (errno == EINTR) continue;
@@ -144,9 +224,17 @@ void* workerMain(void* arg) {
             LOGE("REAPURB failed: %s", strerror(errno));
             break;
         }
+        int ctx = (int)(intptr_t)done->usercontext;
+        if (ctx & kFbFlag) {
+            fbInflight--;
+            if (s->stopping) continue;
+            parseFb(s, done, ctx & 0xFF);
+            if (submitFb(s, ctx & 0xFF)) fbInflight++;
+            continue;
+        }
         inflight--;
         if (s->stopping) continue;                 // draining outstanding URBs after stop
-        int i = (int)(intptr_t)done->usercontext;
+        int i = ctx;
         s->framesPlayed += s->realFrames[i];
         if (done->status != 0 && done->status != -ENOENT) {
             s->lastError = -done->status;
@@ -166,16 +254,37 @@ extern "C" {
 
 JNIEXPORT jboolean JNICALL
 Java_com_recordcollection_app_usb_UsbAudioOutput_nativeOpen(JNIEnv*, jobject, jint fd, jint ep,
-                                                           jint rate, jint frameBytes, jboolean paused) {
+                                                           jint rate, jint channels, jint inSample,
+                                                           jint outSample, jboolean paused,
+                                                           jint packetsPerSec, jint maxPacket,
+                                                           jint fbEp, jint fbPktBytes, jint unitsPerSec) {
     if (g) return JNI_FALSE;
     Stream* s = new Stream();
-    s->fd = fd; s->ep = ep; s->rate = rate; s->frameBytes = frameBytes; s->paused = paused;
-    s->ring.resize((size_t)rate * frameBytes * kRingMs / 1000);
-    s->maxPacketBytes = (size_t)((rate + 999) / 1000) * frameBytes;
+    s->fd = fd; s->ep = ep; s->rate = rate; s->paused = paused;
+    s->channels = channels; s->inSample = inSample; s->outSample = outSample;
+    s->frameBytes = channels * outSample;
+    s->inFrameBytes = channels * inSample;
+    s->packetsPerSec = packetsPerSec > 0 ? packetsPerSec : 1000;
+    s->packetsPerUrb = std::max(1, std::min(kMaxPacketsPerUrb, s->packetsPerSec / 125));
+    s->maxPacketLimit = maxPacket;
+    s->fbEp = fbEp;
+    s->fbPktBytes = fbPktBytes > 0 ? fbPktBytes : 4;
+    s->fbUnitsPerPacket = std::max(1, unitsPerSec / s->packetsPerSec);
+    size_t ringBytes = (size_t)rate * s->frameBytes * kRingMs / 1000;
+    s->ring.resize(ringBytes - ringBytes % s->frameBytes);
+    size_t nominalFrames = (size_t)(rate + s->packetsPerSec - 1) / s->packetsPerSec + 1;
+    s->maxPacketBytes = std::max(nominalFrames * s->frameBytes, (size_t)std::max(0, maxPacket));
     for (int i = 0; i < kUrbCount; i++) {
         s->urbs[i] = (struct usbdevfs_urb*)calloc(1, sizeof(struct usbdevfs_urb) +
-            kPacketsPerUrb * sizeof(struct usbdevfs_iso_packet_desc));
-        s->bufs[i] = (uint8_t*)calloc(1, s->maxPacketBytes * kPacketsPerUrb);
+            kMaxPacketsPerUrb * sizeof(struct usbdevfs_iso_packet_desc));
+        s->bufs[i] = (uint8_t*)calloc(1, s->maxPacketBytes * kMaxPacketsPerUrb);
+    }
+    if (fbEp) {
+        for (int i = 0; i < kFbUrbCount; i++) {
+            s->fbUrbs[i] = (struct usbdevfs_urb*)calloc(1, sizeof(struct usbdevfs_urb) +
+                kFbPackets * sizeof(struct usbdevfs_iso_packet_desc));
+            s->fbBufs[i] = (uint8_t*)calloc(1, (size_t)s->fbPktBytes * kFbPackets);
+        }
     }
     if (pthread_create(&s->worker, nullptr, workerMain, s) != 0) {
         LOGE("pthread_create failed");
@@ -184,7 +293,8 @@ Java_com_recordcollection_app_usb_UsbAudioOutput_nativeOpen(JNIEnv*, jobject, ji
     }
     s->workerStarted = true;
     g = s;
-    LOGI("opened fd=%d ep=0x%02x rate=%d frameBytes=%d", fd, ep, rate, frameBytes);
+    LOGI("opened fd=%d ep=0x%02x rate=%d ch=%d in=%dB wire=%dB pps=%d ppu=%d maxPkt=%d fbEp=0x%02x",
+         fd, ep, rate, channels, inSample, outSample, s->packetsPerSec, s->packetsPerUrb, maxPacket, fbEp);
     return JNI_TRUE;
 }
 
@@ -196,23 +306,44 @@ Java_com_recordcollection_app_usb_UsbAudioOutput_nativeWrite(JNIEnv* env, jobjec
     if (!s) return -1;
     jbyte* src = env->GetByteArrayElements(data, nullptr);
     int done = 0;
+    const bool widen = s->outSample != s->inSample;
     pthread_mutex_lock(&s->mu);
     while (done < len && !s->stopping) {
         size_t space = s->ring.size() - s->fill;
-        if (space == 0) {
+        if (widen ? space < (size_t)s->frameBytes : space == 0) {
             if (!block) break;
             struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
             ts.tv_nsec += 20 * 1000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
             pthread_cond_timedwait(&s->cv, &s->mu, &ts);
             continue;
         }
-        size_t n = std::min(space, (size_t)(len - done));
-        size_t first = std::min(n, s->ring.size() - s->head);
-        memcpy(&s->ring[s->head], src + off + done, first);
-        if (n > first) memcpy(&s->ring[0], src + off + done + first, n - first);
-        s->head = (s->head + n) % s->ring.size();
-        s->fill += n;
-        done += (int)n;
+        if (!widen) {
+            size_t n = std::min(space, (size_t)(len - done));
+            size_t first = std::min(n, s->ring.size() - s->head);
+            memcpy(&s->ring[s->head], src + off + done, first);
+            if (n > first) memcpy(&s->ring[0], src + off + done + first, n - first);
+            s->head = (s->head + n) % s->ring.size();
+            s->fill += n;
+            done += (int)n;
+        } else {
+            // Player samples are narrower than the DAC's slots (16- or 24-bit audio into a 32-bit
+            // slot): the sample goes in the top bytes, the low bytes are zero, so the value is exact.
+            size_t frames = std::min(space / s->frameBytes, (size_t)(len - done) / s->inFrameBytes);
+            if (frames == 0) break;                 // trailing partial frame: leave it for the next call
+            const uint8_t* in = (const uint8_t*)src + off + done;
+            int pad = s->outSample - s->inSample;
+            for (size_t f = 0; f < frames; f++) {
+                uint8_t* o = &s->ring[s->head];
+                for (int c = 0; c < s->channels; c++) {
+                    memset(o, 0, pad);
+                    memcpy(o + pad, in, s->inSample);
+                    o += s->outSample; in += s->inSample;
+                }
+                s->head = (s->head + s->frameBytes) % s->ring.size();
+            }
+            s->fill += frames * s->frameBytes;
+            done += (int)(frames * s->inFrameBytes);
+        }
         pthread_cond_broadcast(&s->cv);
     }
     pthread_mutex_unlock(&s->mu);
@@ -308,6 +439,13 @@ Java_com_recordcollection_app_usb_UsbNative_nativeReattach(JNIEnv*, jobject, jin
     return 0;
 }
 
+// USB bus speed of the device: 1 low, 2 full, 3 high, 5 super. 0 if unknown.
+JNIEXPORT jint JNICALL
+Java_com_recordcollection_app_usb_UsbNative_nativeSpeed(JNIEnv*, jobject, jint fd) {
+    int r = ioctl(fd, USBDEVFS_GET_SPEED, 0);
+    return r < 0 ? 0 : r;
+}
+
 JNIEXPORT void JNICALL
 Java_com_recordcollection_app_usb_UsbAudioOutput_nativeClose(JNIEnv*, jobject) {
     Stream* s = g;
@@ -318,9 +456,16 @@ Java_com_recordcollection_app_usb_UsbAudioOutput_nativeClose(JNIEnv*, jobject) {
     pthread_mutex_unlock(&s->mu);
     // Cancel whatever is queued so the worker's blocking REAPURB returns.
     for (int i = 0; i < kUrbCount; i++) ioctl(s->fd, USBDEVFS_DISCARDURB, s->urbs[i]);
+    for (int i = 0; i < kFbUrbCount; i++) if (s->fbUrbs[i]) ioctl(s->fd, USBDEVFS_DISCARDURB, s->fbUrbs[i]);
     if (s->workerStarted) pthread_join(s->worker, nullptr);
+    for (;;) {                                       // reap anything the worker left behind
+        struct usbdevfs_urb* left = nullptr;
+        if (ioctl(s->fd, USBDEVFS_REAPURBNDELAY, &left) < 0) { if (errno == EINTR) continue; break; }
+    }
     for (int i = 0; i < kUrbCount; i++) { free(s->urbs[i]); free(s->bufs[i]); }
-    LOGI("closed (underruns=%ld packets=%ld err=%d)", (long)s->underruns, (long)s->packetsSent, (int)s->lastError);
+    for (int i = 0; i < kFbUrbCount; i++) { free(s->fbUrbs[i]); free(s->fbBufs[i]); }
+    LOGI("closed (underruns=%ld packets=%ld err=%d fbUpdates=%ld fbQ16=%llu)", (long)s->underruns,
+         (long)s->packetsSent, (int)s->lastError, (long)s->fbUpdates, (unsigned long long)s->fbQ16.load());
     g = nullptr;
     delete s;
 }
