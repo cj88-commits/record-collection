@@ -108,6 +108,7 @@ Then run:
 | Phone | Android | DAC | Result |
 |-------|---------|-----|--------|
 | OPPO CPH2697 | 16 | Fosi Audio DS2 (USB Audio Class 2) | Exclusive, bit-perfect at 44.1 and 48 kHz, 16- and 24-bit. 96 kHz and above not yet tested. |
+| OPPO CPH2697 | 16 | UGREEN USB-C to 3.5 mm DAC (USB Audio Class 1) | Exclusive output, 16- and 24-bit stereo. |
 | OPPO CPH2697 | 16 | Fosi Audio DS2, Android bit-perfect route | Not available: this phone offers no bit-perfect mixer mode for USB. |
 
 Other phones and DACs should work if the DAC follows the USB Audio Class standard, but have not been tried. Reports are welcome.
